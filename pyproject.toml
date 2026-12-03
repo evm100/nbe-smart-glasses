@@ -40,7 +40,7 @@ version = {attr = "ppg.__version__"}
 where = ["src"]
 
 [tool.setuptools.package-data]
-sglab = ["web/templates/*.html", "web/static/*"]
+sglab = ["web/templates/*.html", "web/static/*", "web/static/vendor/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
