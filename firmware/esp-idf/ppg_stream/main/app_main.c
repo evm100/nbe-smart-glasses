@@ -9,6 +9,7 @@
 //   (MQTT / hybrid link: Wi-Fi/MQTT tasks in link_mqtt.c / net.c batch and publish the lines;
 //    hybrid: usbgw.c reads the USB gateway's commands, link_mqtt.c switches between the two)
 #include <stdatomic.h>
+#include <stdio.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -29,6 +30,7 @@
 #include "link.h"
 #include "logfwd.h"
 #include "max30102.h"
+#include "nodecfg.h"
 #include "proto.h"
 #include "version.h"
 #include "xstream.h"
@@ -41,12 +43,33 @@ static const char *TAG = "ppg";
 #ifndef CONFIG_PPG_LED_IR_MA_X10
 #define CONFIG_PPG_LED_IR_MA_X10 0  // HR mode: option hidden in menuconfig
 #endif
+#if CONFIG_PPG_LED_MODE_SPO2
+#define PPG_MODE_DEFAULT "spo2"
+#else
+#define PPG_MODE_DEFAULT "hr"
+#endif
+#ifdef CONFIG_PPG_I2C_INTERNAL_PULLUPS
+#define PPG_PULLUPS_DEFAULT true
+#else
+#define PPG_PULLUPS_DEFAULT false
+#endif
+#ifdef CONFIG_PPG_STATUS_LED_ACTIVE_LOW
+#define LED_ACTIVE_LOW_DEFAULT true
+#else
+#define LED_ACTIVE_LOW_DEFAULT false
+#endif
 
 // ---------------------------------------------------------------- state
 static max30102_t s_sensor;
 static bool s_sensor_ok;
 static i2c_master_bus_handle_t s_bus;
 static max30102_config_t s_cfg;
+// From the node config (nodecfg.h: the nbe_cfg partition, else menuconfig). -1 = not fitted.
+static const nc_part_t *s_ppg;  // NULL = no MAX30102 on this node: the PPG stream reports sensor_ok=0
+static int s_sda = -1, s_scl = -1, s_int_gpio = -1, s_led_gpio = -1, s_btn_gpio = -1;
+static bool s_led_active_low;
+static uint32_t s_i2c_hz;
+static bool s_pullups;
 
 static atomic_bool s_req_info, s_req_start, s_req_stop;
 static bool s_streaming;
@@ -56,9 +79,7 @@ static int64_t s_period_ns;  // output sample period
 // statistics reported in S lines
 static uint32_t s_ovf_events, s_i2c_errors, s_alc_ovf_events, s_samples_window, s_loop_max_us;
 static int32_t s_temp_centi = INT32_MIN;
-#if CONFIG_PPG_INT_GPIO >= 0
-static SemaphoreHandle_t s_int_sem;
-#endif
+static SemaphoreHandle_t s_int_sem;  // INT pin fitted: the FIFO-almost-full interrupt
 
 // ---------------------------------------------------------------- output helpers
 static void send_line(pline_t *l)
@@ -72,8 +93,9 @@ static void send_header(void)
     char buf[PROTO_MAX_LINE];
     pline_t l;
     pl_begin(&l, buf, sizeof buf);
+    const nodecfg_t *nc = nodecfg();
     pl_str(&l, "H,proto=1,dev=");
-    pl_str(&l, CONFIG_PPG_DEVICE_ID);
+    pl_str(&l, nc->device_id);
     pl_str(&l, ",fw=" FW_VERSION ",sensor=MAX30102,fs=");
     uint32_t mhz = max30102_output_rate_mhz(&s_cfg);
     if (mhz % 1000 == 0) {
@@ -100,16 +122,31 @@ static void send_header(void)
     pl_u64(&l, s_cfg.sample_rate);
     pl_str(&l, ",range_na=");
     pl_u64(&l, s_cfg.adc_range_na);
-    pl_str(&l, ",site=" CONFIG_PPG_SITE ",board=" CONFIG_PPG_BOARD_NAME);
+    pl_str(&l, ",site=");
+    pl_str(&l, nc->site);
+    pl_str(&l, ",board=");
+    pl_str(&l, nc->board_name);
+    if (nc->from_blob) {  // flashed by the node builder: which config the board booted with
+        char crc[12];
+        snprintf(crc, sizeof crc, "%08lx", (unsigned long)nc->crc);
+        pl_str(&l, ",cfg=");
+        pl_str(&l, crc);
+        if (nc->layout[0]) {
+            pl_str(&l, ",layout=");
+            pl_str(&l, nc->layout);
+        }
+    }
 #if CONFIG_PPG_LINK_HYBRID
     pl_str(&l, ",link=hybrid");  // the USB gateway waits for $E,..,LINK,usb before it goes on MQTT
 #endif
     pl_str(&l, s_sensor_ok ? ",sensor_ok=1" : ",sensor_ok=0");
     send_line(&l);
 #if CONFIG_PPG_CAMERA
-    pl_begin(&l, buf, sizeof buf);  // protocol v2: the camera stream declares itself (sid=1)
-    camera_header(&l);
-    send_line(&l);
+    if (camera_configured()) {
+        pl_begin(&l, buf, sizeof buf);  // protocol v2: the camera stream declares itself (sid=1)
+        camera_header(&l);
+        send_line(&l);
+    }
 #endif
 #if CONFIG_PPG_AUX
     xs_headers();  // protocol v2.1: every auxiliary stream declares itself (sid >= 2)
@@ -189,18 +226,10 @@ static void send_status(uint32_t window_ms)
 // ---------------------------------------------------------------- GPIO helpers
 static void led_set(bool on)
 {
-#if CONFIG_PPG_STATUS_LED_GPIO >= 0
-#if CONFIG_PPG_STATUS_LED_ACTIVE_LOW
-    gpio_set_level(CONFIG_PPG_STATUS_LED_GPIO, on ? 0 : 1);
-#else
-    gpio_set_level(CONFIG_PPG_STATUS_LED_GPIO, on ? 1 : 0);
-#endif
-#else
-    (void)on;
-#endif
+    if (s_led_gpio < 0) return;
+    gpio_set_level(s_led_gpio, on != s_led_active_low ? 1 : 0);
 }
 
-#if CONFIG_PPG_INT_GPIO >= 0
 static void IRAM_ATTR int_isr(void *arg)
 {
     (void)arg;
@@ -208,62 +237,97 @@ static void IRAM_ATTR int_isr(void *arg)
     xSemaphoreGiveFromISR(s_int_sem, &woken);
     if (woken) portYIELD_FROM_ISR();
 }
-#endif
+
+// Pins and peripherals from the node config (menuconfig values when there is no nbe_cfg blob)
+static void hw_from_config(void)
+{
+    const nc_part_t *led = nc_part("status_led", 0), *btn = nc_part("button", 0);
+    s_led_gpio = led ? nc_pin(led, "led", CONFIG_PPG_STATUS_LED_GPIO) : -1;
+    s_led_active_low = nc_bool(led, "active_low", LED_ACTIVE_LOW_DEFAULT);
+    s_btn_gpio = btn ? nc_pin(btn, "button", CONFIG_PPG_BUTTON_GPIO) : -1;
+    s_ppg = nc_part("max30102", 0);
+    if (s_ppg) {
+        s_sda = nc_pin(s_ppg, "sda", CONFIG_PPG_I2C_SDA_GPIO);
+        s_scl = nc_pin(s_ppg, "scl", CONFIG_PPG_I2C_SCL_GPIO);
+        s_int_gpio = nc_pin(s_ppg, "int", CONFIG_PPG_INT_GPIO);
+        s_i2c_hz = (uint32_t)nc_int(s_ppg, "i2c_hz", CONFIG_PPG_I2C_FREQ_HZ);
+        if (s_i2c_hz != 100000 && s_i2c_hz != 400000) s_i2c_hz = CONFIG_PPG_I2C_FREQ_HZ;
+        s_pullups = nc_bool(s_ppg, "pullups", PPG_PULLUPS_DEFAULT);
+        if (s_sda < 0 || s_scl < 0) {
+            ESP_LOGE(TAG, "MAX30102 configured without SDA/SCL - ignored");
+            s_ppg = NULL;
+        }
+    }
+}
 
 static void gpio_setup(void)
 {
-#if CONFIG_PPG_STATUS_LED_GPIO >= 0
-    gpio_config_t led = {.pin_bit_mask = 1ULL << CONFIG_PPG_STATUS_LED_GPIO, .mode = GPIO_MODE_OUTPUT};
-    gpio_config(&led);
-    led_set(false);
-#endif
-#if CONFIG_PPG_BUTTON_GPIO >= 0
-    gpio_config_t btn = {.pin_bit_mask = 1ULL << CONFIG_PPG_BUTTON_GPIO, .mode = GPIO_MODE_INPUT,
-                         .pull_up_en = GPIO_PULLUP_ENABLE};
-    gpio_config(&btn);
-#endif
-#if CONFIG_PPG_INT_GPIO >= 0
-    s_int_sem = xSemaphoreCreateBinary();
-    gpio_config_t irq = {.pin_bit_mask = 1ULL << CONFIG_PPG_INT_GPIO, .mode = GPIO_MODE_INPUT,
-                         .pull_up_en = GPIO_PULLUP_ENABLE, .intr_type = GPIO_INTR_NEGEDGE};
-    gpio_config(&irq);
-    gpio_install_isr_service(0);
-    gpio_isr_handler_add(CONFIG_PPG_INT_GPIO, int_isr, NULL);
-#endif
+    if (s_led_gpio >= 0) {
+        gpio_config_t led = {.pin_bit_mask = 1ULL << s_led_gpio, .mode = GPIO_MODE_OUTPUT};
+        gpio_config(&led);
+        led_set(false);
+    }
+    if (s_btn_gpio >= 0) {
+        gpio_config_t btn = {.pin_bit_mask = 1ULL << s_btn_gpio, .mode = GPIO_MODE_INPUT,
+                             .pull_up_en = GPIO_PULLUP_ENABLE};
+        gpio_config(&btn);
+    }
+    if (s_int_gpio >= 0) {
+        s_int_sem = xSemaphoreCreateBinary();
+        gpio_config_t irq = {.pin_bit_mask = 1ULL << s_int_gpio, .mode = GPIO_MODE_INPUT,
+                             .pull_up_en = GPIO_PULLUP_ENABLE, .intr_type = GPIO_INTR_NEGEDGE};
+        gpio_config(&irq);
+        gpio_install_isr_service(0);
+        gpio_isr_handler_add(s_int_gpio, int_isr, NULL);
+    }
 }
 
 static void poll_button(void)
 {
-#if CONFIG_PPG_BUTTON_GPIO >= 0
+    if (s_btn_gpio < 0) return;
     static int last = 1;
     static int64_t last_change_us;
-    int v = gpio_get_level(CONFIG_PPG_BUTTON_GPIO);
+    int v = gpio_get_level(s_btn_gpio);
     int64_t now = esp_timer_get_time();
     if (v != last && now - last_change_us > 50000) {  // 50 ms debounce
         last_change_us = now;
         if (v == 0 && s_streaming) send_event("BTN", "");
         last = v;
     }
-#endif
 }
 
 // ---------------------------------------------------------------- sensor
+// v if it is one of the n allowed values, else the menuconfig default (a value from a newer builder)
+static int pick(const char *what, int v, const int *ok, int n, int def)
+{
+    for (int i = 0; i < n; i++) {
+        if (ok[i] == v) return v;
+    }
+    ESP_LOGW(TAG, "config: %s=%d not supported, using %d", what, v, def);
+    return def;
+}
+
+static int clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+
 static void build_config(void)
 {
+    static const int rates[] = {50, 100, 200, 400, 800, 1000, 1600, 3200}, avgs[] = {1, 2, 4, 8, 16, 32},
+                     widths[] = {69, 118, 215, 411}, ranges[] = {2048, 4096, 8192, 16384};
+    const nc_part_t *p = s_ppg;  // NULL: no sensor, but the menuconfig numbers still fill the header
+    const char *mode = nc_str(p, "mode", PPG_MODE_DEFAULT);
     s_cfg = (max30102_config_t){
-#if CONFIG_PPG_LED_MODE_SPO2
-        .mode = MAX30102_MODE_SPO2,
-#else
-        .mode = MAX30102_MODE_HR,
-#endif
-        .sample_rate = CONFIG_PPG_SAMPLE_RATE_HZ,
-        .sample_avg = CONFIG_PPG_SAMPLE_AVG_N,
-        .pulse_width_us = CONFIG_PPG_PULSE_WIDTH_US,
-        .adc_range_na = CONFIG_PPG_ADC_RANGE_NA,
-        .red_ma_x10 = CONFIG_PPG_LED_RED_MA_X10 & ~1,  // 0.2 mA steps
-        .ir_ma_x10 = CONFIG_PPG_LED_IR_MA_X10 & ~1,
+        .mode = strcmp(mode, "spo2") == 0 ? MAX30102_MODE_SPO2 : MAX30102_MODE_HR,
+        .sample_rate = (uint16_t)pick("sample_rate", nc_int(p, "sample_rate", CONFIG_PPG_SAMPLE_RATE_HZ), rates, 8,
+                                      CONFIG_PPG_SAMPLE_RATE_HZ),
+        .sample_avg = (uint8_t)pick("avg", nc_int(p, "avg", CONFIG_PPG_SAMPLE_AVG_N), avgs, 6, CONFIG_PPG_SAMPLE_AVG_N),
+        .pulse_width_us = (uint16_t)pick("pulse_width", nc_int(p, "pulse_width", CONFIG_PPG_PULSE_WIDTH_US), widths, 4,
+                                         CONFIG_PPG_PULSE_WIDTH_US),
+        .adc_range_na = (uint16_t)pick("adc_range", nc_int(p, "adc_range", CONFIG_PPG_ADC_RANGE_NA), ranges, 4,
+                                       CONFIG_PPG_ADC_RANGE_NA),
+        .red_ma_x10 = (uint16_t)(clamp(nc_int(p, "red_ma_x10", CONFIG_PPG_LED_RED_MA_X10), 0, 510) & ~1),  // 0.2 mA steps
+        .ir_ma_x10 = (uint16_t)(clamp(nc_int(p, "ir_ma_x10", CONFIG_PPG_LED_IR_MA_X10), 0, 510) & ~1),
         .fifo_a_full = CONFIG_PPG_FIFO_A_FULL,
-        .int_a_full = CONFIG_PPG_INT_GPIO >= 0,
+        .int_a_full = s_int_gpio >= 0,
     };
     s_period_ns = (int64_t)1000000000000LL / max30102_output_rate_mhz(&s_cfg);
 }
@@ -273,14 +337,12 @@ static esp_err_t sensor_open(void)
     if (!s_bus) {
         i2c_master_bus_config_t bc = {
             .i2c_port = CONFIG_PPG_I2C_PORT,
-            .sda_io_num = CONFIG_PPG_I2C_SDA_GPIO,
-            .scl_io_num = CONFIG_PPG_I2C_SCL_GPIO,
+            .sda_io_num = s_sda,
+            .scl_io_num = s_scl,
             .clk_source = I2C_CLK_SRC_DEFAULT,
             .glitch_ignore_cnt = 7,
         };
-#if CONFIG_PPG_I2C_INTERNAL_PULLUPS
-        bc.flags.enable_internal_pullup = 1;
-#endif
+        bc.flags.enable_internal_pullup = s_pullups;
         esp_err_t err = i2c_new_master_bus(&bc, &s_bus);
         if (err != ESP_OK) return err;
     }
@@ -288,7 +350,7 @@ static esp_err_t sensor_open(void)
         i2c_master_bus_rm_device(s_sensor.dev);
         s_sensor.dev = NULL;
     }
-    return max30102_init(&s_sensor, s_bus, CONFIG_PPG_I2C_FREQ_HZ, &s_cfg);
+    return max30102_init(&s_sensor, s_bus, s_i2c_hz, &s_cfg);
 }
 
 #if CONFIG_PPG_AUX
@@ -398,6 +460,12 @@ static void read_and_send(void)
 // the 80 ms FIFO to overflow.
 static void sensor_first_open(void)
 {
+    if (!s_ppg) {  // camera-only node (node config without a MAX30102)
+        ESP_LOGI(TAG, "no MAX30102 on this node");
+        send_header();
+        note_state();
+        return;
+    }
     esp_err_t err = sensor_open();
     s_sensor_ok = (err == ESP_OK);
     if (!s_sensor_ok) {
@@ -416,7 +484,7 @@ static void sensor_first_open(void)
 static void sensor_task(void *arg)
 {
     (void)arg;
-    if (!s_bus) sensor_first_open();
+    sensor_first_open();
     int64_t last_status_us = esp_timer_get_time();
     int64_t last_sync_us = last_status_us;
     int64_t last_retry_us = 0;
@@ -425,7 +493,7 @@ static void sensor_task(void *arg)
 
     for (;;) {
         // ---- (re)connect the sensor
-        if (!s_sensor_ok) {
+        if (s_ppg && !s_sensor_ok) {
             int64_t now = esp_timer_get_time();
             if (now - last_retry_us > 1000000) {
                 last_retry_us = now;
@@ -472,20 +540,18 @@ static void sensor_task(void *arg)
         }
 
         // ---- wait for data
-#if CONFIG_PPG_INT_GPIO >= 0
-        xSemaphoreTake(s_int_sem, pdMS_TO_TICKS(CONFIG_PPG_FIFO_POLL_MS));
-#else
-        vTaskDelay(pdMS_TO_TICKS(CONFIG_PPG_FIFO_POLL_MS));
-#endif
+        if (s_int_sem) {
+            xSemaphoreTake(s_int_sem, pdMS_TO_TICKS(CONFIG_PPG_FIFO_POLL_MS));
+        } else {
+            vTaskDelay(pdMS_TO_TICKS(CONFIG_PPG_FIFO_POLL_MS));
+        }
         int64_t t0 = esp_timer_get_time();
         if (s_sensor_ok) {
             read_and_send();
-#if CONFIG_PPG_INT_GPIO >= 0
             uint8_t st1, st2;
-            if (max30102_read_int_status(&s_sensor, &st1, &st2) == ESP_OK && (st1 & MAX30102_INT_ALC_OVF)) {
+            if (s_int_sem && max30102_read_int_status(&s_sensor, &st1, &st2) == ESP_OK && (st1 & MAX30102_INT_ALC_OVF)) {
                 s_alc_ovf_events++;
             }
-#endif
             if (s_i2c_errors > 200) {  // sensor unplugged? go back to reconnecting
                 s_sensor_ok = false;
                 s_i2c_errors = 0;
@@ -507,12 +573,11 @@ static void sensor_task(void *arg)
             uint32_t window_ms = (uint32_t)((now - last_status_us) / 1000);
             last_status_us = now;
             if (s_sensor_ok) {
-#if CONFIG_PPG_INT_GPIO < 0
-                uint8_t st1, st2;  // ALC_OVF is latched: one read per period catches it
-                if (max30102_read_int_status(&s_sensor, &st1, &st2) == ESP_OK && (st1 & MAX30102_INT_ALC_OVF)) {
+                uint8_t st1, st2;  // ALC_OVF is latched: one read per period catches it (polled sensors)
+                if (!s_int_sem && max30102_read_int_status(&s_sensor, &st1, &st2) == ESP_OK &&
+                    (st1 & MAX30102_INT_ALC_OVF)) {
                     s_alc_ovf_events++;
                 }
-#endif
 #if CONFIG_PPG_REPORT_DIE_TEMP
                 if (temp_pending) {
                     bool ready = false;
@@ -543,7 +608,7 @@ static void handle_command(const char *c)
         atomic_store(&s_req_stop, true);
 #if CONFIG_PPG_CAMERA
     } else if (strncmp(c, "CAM ", 4) == 0) {
-        if (camera_command(c + 4)) atomic_store(&s_req_info, true);  // headers carry the new settings
+        if (camera_configured() && camera_command(c + 4)) atomic_store(&s_req_info, true);  // headers carry the new settings
 #endif
     } else if (strncmp(c, "OTA ", 4) == 0) {
         atomic_store(&s_req_stop, true);  // the server only sends it outside trials; stop anyway
@@ -582,15 +647,20 @@ void app_main(void)
 #if CONFIG_PPG_FORWARD_LOGS
     logfwd_install();  // before anything logs
 #endif
+    const nodecfg_t *nc = nodecfg();  // nbe_cfg partition (node builder), else menuconfig
     ESP_ERROR_CHECK(link_init());
+    hw_from_config();
     gpio_setup();
     build_config();
 
     char boot[48] = FW_VERSION " reset=";  // why the last run ended: brownout, panic, task_wdt...
     strlcat(boot, diag_reset_reason(), sizeof boot);
     send_event("BOOT", boot);  // the sensor is opened by sensor_task (sensor_first_open)
+    if (nc->error[0]) send_event("CONFIG_ERR", nc->error);  // a damaged nbe_cfg: running on menuconfig values
 #if CONFIG_PPG_CAMERA
-    if (!camera_init()) send_event("SENSOR_ERR", "camera not found - check the ribbon / PSRAM setting");
+    if (camera_configured() && !camera_init()) {
+        send_event("SENSOR_ERR", "camera not found - check the ribbon / PSRAM setting");
+    }
 #endif
 #if CONFIG_PPG_AUX
     xs_init();  // after the camera: its feature stream reports whether the camera is there

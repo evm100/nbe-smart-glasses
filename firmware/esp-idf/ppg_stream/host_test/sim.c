@@ -10,6 +10,7 @@
 #include "driver/uart.h"
 #include "driver/usb_serial_jtag.h"
 
+int g_ir_gpio = -1, g_ir_duty;      // IR LED PWM as set by camera.c (stubs_cam/driver/ledc.h)
 static int64_t g_now_us = 1000000;  // "boot" at 1 s
 static int64_t g_end_us;
 static bool g_usb_host = true;  // a USB host (PC) on the cable
@@ -95,8 +96,14 @@ static void advance(TickType_t ms)
     extern void usbgw_test_feed(const uint8_t *buf, int n);
     extern void fake_mqtt_pump(void);
     static int64_t last_tick, last_ping;
+#ifdef TEST_NODECFG
+    // node-builder config: a USB-only node (link.wifi=0) whose gateway is there from 1.2 s to the end
+    g_usb_host = g_now_us >= 1200000;
+    if (g_usb_host && g_now_us - last_ping >= 1000000) {
+#else
     g_usb_host = g_now_us >= 2500000 && g_now_us < 6000000;
     if (g_usb_host && g_now_us >= 3000000 && g_now_us - last_ping >= 1000000) {
+#endif
         last_ping = g_now_us;
         usbgw_test_feed((const uint8_t *)"PING\n", 5);
     }
@@ -289,6 +296,17 @@ int main(int argc, char **argv)
     double secs = argc > 1 ? atof(argv[1]) : 3.0;
     if (argc > 2) present = atoi(argv[2]);
     g_end_us = g_now_us + 100000;
+#ifdef TEST_NODECFG
+    // the nbe_cfg partition: a blob made by sglab.hardware (run.sh), path in $NODECFG_BLOB
+    {
+        static uint8_t blob[0x4000 + 1];
+        FILE *f = fopen(getenv("NODECFG_BLOB"), "rb");
+        if (!f) return 2;
+        size_t n = fread(blob, 1, sizeof blob - 1, f);
+        fclose(f);
+        nodecfg_test_set_blob(blob, n);
+    }
+#endif
     app_main();                       // boot: link, sensor init, BOOT event, header
     handle_command("INFO");
     handle_command("START");
@@ -324,9 +342,17 @@ int main(int argc, char **argv)
 #else
         bool cam_ok = link_frames_dropped() == 0;
 #endif
+#ifdef TEST_NODECFG
+        // USB only (or Wi-Fi in a damaged config's menuconfig fallback): what the blob says
+        fprintf(stderr, "nodecfg: from_blob %d, wifi %d, IR LED gpio %d duty %d\n", nodecfg()->from_blob,
+                nodecfg()->wifi, g_ir_gpio, g_ir_duty);
+        if (nodecfg()->from_blob && !nodecfg()->wifi && (g_starts || g_net_pauses || g_net_resumes)) return 1;
+        if (link_dropped_bytes() || !cam_ok) return 1;
+#else
         if (g_stops != 1 || g_starts != 2 || g_net_pauses != 1 || g_net_resumes != 1 || link_dropped_bytes() ||
             !cam_ok)
             return 1;
+#endif
     }
 #endif
 #ifdef TEST_MQTT

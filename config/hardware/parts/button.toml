@@ -1,0 +1,13 @@
+# Marker button: each press during a recording is an event (a marker in the session).
+id = "button"
+name = "Marker button"
+sensor = "peripheral"
+driver = "button"
+max_per_node = 1
+bus = "gpio"
+help = "Push button to GND (internal pull-up). Each press while streaming sends a BTN marker."
+
+[[pin]]
+role = "button"
+label = "Button"
+kind = "input"

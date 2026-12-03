@@ -1,0 +1,17 @@
+# Generic image for the node builder (Nodes page -> Flash over USB, Chrome / Edge): one image for every
+# XIAO ESP32-S3 node. Identity, Wi-Fi, broker, certificate and the wiring come from the nbe_cfg partition
+# the browser writes next to it (main/nodecfg.h), so the image holds no secret and no node ID.
+# Applied on top of the camera + hybrid profiles: the camera driver and both links are in the image,
+# and the node config decides what runs (no camera part = camera off; link.wifi=0 = USB gateway only).
+#   rm -f sdkconfig && idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.camera;sdkconfig.hybrid;sdkconfig.generic" build
+#   python ../../tools/package.py         -> build/packages/s3-generic-<version>.zip (upload on the Nodes page)
+CONFIG_PPG_DEVICE_ID="UNSET"
+CONFIG_PPG_SITE="unset"
+CONFIG_PPG_BOARD_NAME="XIAO_ESP32S3"
+CONFIG_PPG_NODECFG=y
+# CONFIG_PPG_EMBED_CERTS is not set
+# no node config yet: no OTA address either (it comes with the config)
+CONFIG_PPG_OTA_URL=""
+CONFIG_PPG_MQTT_BROKER_URI=""
+CONFIG_PPG_WIFI_SSID=""
+CONFIG_PPG_WIFI_PASSWORD=""

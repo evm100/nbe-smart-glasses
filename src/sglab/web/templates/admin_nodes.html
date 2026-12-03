@@ -33,7 +33,7 @@
           <div data-fw="{{ n.node_id }}">{% if n.live.fw %}{{ n.live.fw }} <span class="note">{{ n.live.build or '' }}</span>{% endif %}</div>
           <div class="note" data-ota="{{ n.node_id }}">{% if n.live.ota %}update: {{ n.live.ota }}{% endif %}</div>
           {% if n.image %}
-            <div class="note" title="uploaded by {{ n.image.uploaded_by }}, built {{ n.image.built }}">image {{ n.image.version }} {{ n.image.build }}
+            <div class="note" title="uploaded by {{ n.image.uploaded_by }}, built {{ n.image.built }}">{{ 'package' if n.image.package else 'image' }} {{ n.image.version }} {{ n.image.build }}
               · {{ (n.image.uploaded_at or '')[:16] | replace('T', ' ') }}</div>
             {% set same = n.live.build and n.live.build == n.image.build %}
             <form method="post" action="/admin/nodes/{{ n.node_id }}/ota" style="margin:2px 0"
@@ -42,13 +42,14 @@
                 title="{{ 'in a trial' if n.busy else ('offline' if not n.live.online else 'needs an https public_url') }}"{% endif %}>
                 {{ 'Reinstall' if same else 'Update' }}</button></form>
           {% endif %}
-          <details><summary class="note">upload image</summary>
+          {% if not n.layout %}<details><summary class="note">upload image</summary>
             <form method="post" action="/admin/nodes/{{ n.node_id }}/firmware" enctype="multipart/form-data" class="row-inline" style="margin:2px 0">
               <input type="file" name="image" accept=".bin" required style="width:180px"><button type="submit">Upload</button></form>
-          </details>
+          </details>{% endif %}
         </td>
         <td class="note">{{ (n.cert_expires or '')[:10] }}</td>
         <td class="row-inline">
+          <a href="/admin/nodes?edit={{ n.node_id }}#builder" title="{{ 'edit the wiring / flash over USB' if n.layout else 'give it a builder layout, then flash over USB' }}">builder</a>
           <a href="/admin/nodes/{{ n.node_id }}/credentials.zip">zip</a>
           <form method="post" action="/admin/nodes/{{ n.node_id }}/rotate" style="margin:0"
                 onsubmit="return confirm('Issue a new key + certificate for {{ n.node_id }}? The board must be re-flashed with it.')">
@@ -114,7 +115,29 @@ setInterval(pollFw, 3000);
 })();
 </script>
 
-<h2>Register a node</h2>
+<h2 id="builder-h">Node builder</h2>
+<div class="sub">Pick the board, add what is wired to it (each part's pins and settings come from
+  <code>config/hardware/</code>), register, then flash it from this page over USB-C (Chrome or Edge). The board gets one
+  generic firmware image plus a small config with its ID, Wi-Fi and wiring; change the wiring later and only the config is
+  rewritten. A new sensor appears here as soon as its file is added (<code>config/hardware/README.md</code>); it becomes
+  flashable once the firmware has a driver for it.</div>
+<div id="builder" class="nb">{% if not pki_ready %}<div class="error">Needs the device CA (sglab pki init).</div>{% endif %}Loading…</div>
+
+<details class="card" style="margin-top:14px"><summary class="note">Firmware packages ({{ packages | length }})</summary>
+  <table style="margin:8px 0">
+    <thead><tr><th>Profile</th><th>Version</th><th>Commit</th><th>Drivers</th><th>Uploaded</th></tr></thead>
+    <tbody>{% for p in packages %}<tr><td>{{ p.profile }}</td><td>{{ p.version }}</td><td><code>{{ p.commit }}</code></td>
+      <td class="note">{{ p.drivers | join(', ') }}</td><td class="note">{{ (p.uploaded_at or '')[:16] | replace('T', ' ') }} · {{ p.uploaded_by }}</td></tr>
+    {% else %}<tr><td colspan="5" class="note">None yet.</td></tr>{% endfor %}</tbody>
+  </table>
+  <form class="row-inline" method="post" action="/admin/firmware/packages" enctype="multipart/form-data">
+    <input type="file" name="package" accept=".zip" required><button type="submit">Upload package</button>
+    <span class="note">from <code>python firmware/tools/package.py --build</code> (or <code>--upload</code> straight from there)</span>
+  </form>
+  <p class="note">Nodes flashed with the builder are updated over Wi-Fi from the newest package of their board (Update in the table).</p>
+</details>
+
+<details style="margin-top:14px"><summary class="note">Register without the builder (flash the old way: nbe_node.py / credentials zip)</summary>
 <form class="card row-inline" method="post" action="/admin/nodes">
   <input type="text" name="node_id" placeholder="ID, e.g. FNG02" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{1,31}" required style="width:130px">
   <input type="text" name="name" placeholder="name (optional)">
@@ -122,7 +145,43 @@ setInterval(pollFw, 3000);
   <input type="text" name="notes" placeholder="notes (sensor, owner…)">
   <button class="primary" type="submit" {% if not pki_ready %}disabled{% endif %}>Register</button>
 </form>
+</details>
 <p class="note">Nodes are given: broker <code>{{ prov.broker_uri or '(set [provisioning] broker_uri)' }}</code>,
   topic prefix <code>{{ prov.topic_prefix }}</code>, broker CA: <code>{{ 'ESP-IDF bundle (public CA)' if prov.broker_ca in ('', 'bundle') else prov.broker_ca }}</code>.
   The <i>role / site</i> names the stream in recordings (e.g. finger_FNG02.csv).</p>
+<style>
+.nb-grid { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(280px, 1fr); gap: 14px; align-items: start; }
+@media (max-width: 1000px) { .nb-grid { grid-template-columns: minmax(0, 1fr); } }
+.nb-main, .nb-side, .nb-parts { display: grid; gap: 10px; }
+.nb-top { display: flex; flex-wrap: wrap; gap: 10px; }
+.nb-field { display: grid; gap: 3px; font-size: 12px; color: var(--text-2); }
+.nb-field input { width: 130px; } .nb-field select { max-width: 260px; }
+.nb-link { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.nb-bool { display: inline-flex; gap: 6px; align-items: center; }
+.nb-editing { font-weight: 600; }
+.nb-part { padding: 12px; display: grid; gap: 8px; }
+.nb-part-head { display: flex; gap: 8px; align-items: center; } .nb-spacer { flex: 1; }
+.nb-pins { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 6px 10px; }
+.nb-pin { display: grid; grid-template-columns: 78px 1fr; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
+.nb-pin select { min-width: 0; width: 100%; }
+.nb-set-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px 12px; margin-top: 6px; }
+.nb-set { display: flex; gap: 6px; align-items: center; font-size: 13px; color: var(--text-2); }
+.nb-set input[type=number] { width: 80px; }
+.nb-bad select, .nb-bad input { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad); }
+.nb-warn select, .nb-warn input { border-color: var(--warn); }
+.nb-checks { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 5px; font-size: 13px; }
+.nb-checks li { padding-left: 18px; position: relative; }
+.nb-checks li::before { position: absolute; left: 0; font-weight: 700; }
+.nb-checks .nb-bad::before { content: "✕"; color: var(--bad); }
+.nb-checks .nb-warn::before { content: "!"; color: var(--warn); left: 4px; }
+.nb-checks .nb-ok::before { content: "✓"; color: var(--good); }
+.nb-flash { display: grid; gap: 8px; }
+.nb-nets { display: grid; gap: 5px; } .nb-net { display: flex; flex-wrap: wrap; gap: 5px; }
+.nb-net input { width: 130px; } .nb-net .nb-dns { width: 110px; }
+.nb-bar { height: 6px; background: var(--grid); border-radius: 3px; overflow: hidden; }
+.nb-bar span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+.nb-log { max-height: 220px; overflow: auto; font-size: 11px; margin: 0; white-space: pre-wrap; color: var(--text-2); }
+.nb-log:empty { display: none; }
+</style>
+<script type="module" src="/static/nodebuilder.js"></script>
 {% endblock %}

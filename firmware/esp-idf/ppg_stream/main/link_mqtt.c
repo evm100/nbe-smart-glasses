@@ -59,14 +59,13 @@
 #include "mqtt_client.h"
 #include "sdkconfig.h"
 
-#if CONFIG_PPG_MQTT_CA_BUNDLE
 #include "esp_crt_bundle.h"
-#endif
 
 #include "diag.h"
 #include "frame.h"
 #include "link.h"
 #include "net.h"
+#include "nodecfg.h"
 #include "ota.h"
 #include "proto.h"
 #include "version.h"
@@ -81,11 +80,9 @@
 
 static const char *TAG = "link_mqtt";
 
-extern const char client_crt_start[] asm("_binary_client_crt_start");
-extern const char client_key_start[] asm("_binary_client_key_start");
-#if CONFIG_PPG_MQTT_CA_PEM
-extern const char broker_ca_start[] asm("_binary_broker_ca_crt_start");
-#endif
+// Node ID, broker, certificates and whether Wi-Fi may be used at all: nodecfg.h (the node builder's
+// nbe_cfg partition, else menuconfig + the certificates built into the image)
+static bool s_wifi;
 
 #define TOPIC_LEN 96
 #define ACK_TIMEOUT_US (10 * 1000000LL)  // unacknowledged data and no ACK for this long: send it again
@@ -191,7 +188,7 @@ static void publish_status(void)
                      "\"streaming\":%s,\"fs\":%lu.%03lu,\"rssi\":%d,\"ip\":\"%s\",\"mac\":\"%s\",\"ssid\":\"%s\",\"uptime_s\":%lld,\"ts\":%lld,"
                      "\"heap\":%lu,\"buf\":%lu,\"unacked\":%lu,\"rtx\":%lu,\"tx_drop\":%lu,\"txp\":%d,"
                      "\"reset\":\"%s\",\"link\":\"mqtt\",\"hybrid\":%s,\"cam_drop\":%lu,\"build\":\"%s\",\"ota\":\"%s\"}",
-                     PPG_FW_VERSION, s_sensor_ok ? "true" : "false", CONFIG_PPG_SITE, s_streaming ? "true" : "false",
+                     PPG_FW_VERSION, s_sensor_ok ? "true" : "false", nodecfg()->site, s_streaming ? "true" : "false",
                      (unsigned long)(s_fs_mhz / 1000), (unsigned long)(s_fs_mhz % 1000), net_rssi(), ip, mac, ssid,
                      (long long)(esp_timer_get_time() / 1000000), (long long)ts,
                      (unsigned long)esp_get_free_heap_size(), buf, unacked, (unsigned long)resends,
@@ -477,7 +474,7 @@ static bool hybrid_step(int64_t now)
     case M_BOOT:
         if (gw) {
             go_usb();
-        } else if (now - s_mode_t0 > BOOT_WAIT_US) {
+        } else if (s_wifi && now - s_mode_t0 > BOOT_WAIT_US) {
             s_mode = M_WIFI;
             wifi_up();
         }
@@ -507,6 +504,7 @@ static bool hybrid_step(int64_t now)
             usb_drain();
             return true;
         }
+        if (!s_wifi) return true;  // USB-only node: records wait in the ring for the gateway
         ESP_LOGW(TAG, "USB gateway gone - back to Wi-Fi");
         xSemaphoreTake(s_lock, portMAX_DELAY);
         s_boot = esp_random();  // a new stream for the server (it last heard the gateway)
@@ -529,7 +527,7 @@ static void on_usb_cmd(const char *line, size_t len)
 static void hybrid_begin(int64_t now)
 {
     s_mode_t0 = now;
-    if (!usb_serial_jtag_is_connected()) {
+    if (s_wifi && !usb_serial_jtag_is_connected()) {
         s_mode = M_WIFI;
         wifi_up();
     }
@@ -634,10 +632,21 @@ static void on_ip(void)
 
 esp_err_t link_init(void)
 {
-    snprintf(s_t_status, TOPIC_LEN, "%s/dev/%s/status", CONFIG_PPG_MQTT_TOPIC_PREFIX, CONFIG_PPG_DEVICE_ID);
-    snprintf(s_t_data, TOPIC_LEN, "%s/dev/%s/data", CONFIG_PPG_MQTT_TOPIC_PREFIX, CONFIG_PPG_DEVICE_ID);
-    snprintf(s_t_cmd, TOPIC_LEN, "%s/dev/%s/cmd", CONFIG_PPG_MQTT_TOPIC_PREFIX, CONFIG_PPG_DEVICE_ID);
-    snprintf(s_t_core, TOPIC_LEN, "%s/core/status", CONFIG_PPG_MQTT_TOPIC_PREFIX);
+    const nodecfg_t *nc = nodecfg();
+    snprintf(s_t_status, TOPIC_LEN, "%s/dev/%s/status", nc->mqtt_prefix, nc->device_id);
+    snprintf(s_t_data, TOPIC_LEN, "%s/dev/%s/data", nc->mqtt_prefix, nc->device_id);
+    snprintf(s_t_cmd, TOPIC_LEN, "%s/dev/%s/cmd", nc->mqtt_prefix, nc->device_id);
+    snprintf(s_t_core, TOPIC_LEN, "%s/core/status", nc->mqtt_prefix);
+    s_wifi = nc->wifi;
+    if (s_wifi && (!nc->client_crt || !nc->client_key || !nc->mqtt_uri[0])) {
+        ESP_LOGE(TAG, "Wi-Fi on, but no %s - USB only", nc->mqtt_uri[0] ? "node certificate" : "broker address");
+        s_wifi = false;
+    }
+    if (!HYBRID && !s_wifi) {  // a Wi-Fi-only image has no other way out
+        ESP_LOGE(TAG, "Wi-Fi + MQTT image without a usable Wi-Fi config");
+        if (!nc->client_crt) return ESP_ERR_INVALID_STATE;
+        s_wifi = true;
+    }
 
     ota_init();
     s_boot = esp_random();
@@ -656,15 +665,10 @@ esp_err_t link_init(void)
     if (!s_lock || !s_cmd || !s_cmd_lock || !s_ring || !s_frame) return ESP_ERR_NO_MEM;
 
     esp_mqtt_client_config_t cfg = {
-        .broker.address.uri = CONFIG_PPG_MQTT_BROKER_URI,
-#if CONFIG_PPG_MQTT_CA_BUNDLE
-        .broker.verification.crt_bundle_attach = esp_crt_bundle_attach,
-#else
-        .broker.verification.certificate = broker_ca_start,
-#endif
-        .credentials.client_id = CONFIG_PPG_DEVICE_ID,
-        .credentials.authentication.certificate = client_crt_start,
-        .credentials.authentication.key = client_key_start,
+        .broker.address.uri = nc->mqtt_uri,
+        .credentials.client_id = nc->device_id,
+        .credentials.authentication.certificate = nc->client_crt,
+        .credentials.authentication.key = nc->client_key,
         .session.keepalive = 15,  // notice a dead connection within ~20 s, then resend from the last ACK
         .session.disable_clean_session = false,
         .session.last_will.topic = s_t_status,
@@ -680,9 +684,16 @@ esp_err_t link_init(void)
         .outbox.limit = (uint64_t)CONFIG_PPG_MQTT_OUTBOX_LIMIT_KB * 1024,
         .task.stack_size = 6144,
     };
-    s_client = esp_mqtt_client_init(&cfg);
-    if (!s_client) return ESP_FAIL;
-    esp_mqtt_client_register_event(s_client, ESP_EVENT_ANY_ID, on_mqtt, NULL);
+    if (nc->ca_pem) {
+        cfg.broker.verification.certificate = nc->ca_pem;  // a private broker CA
+    } else {
+        cfg.broker.verification.crt_bundle_attach = esp_crt_bundle_attach;
+    }
+    if (s_wifi) {  // USB only: no MQTT client at all (nothing would ever connect it)
+        s_client = esp_mqtt_client_init(&cfg);
+        if (!s_client) return ESP_FAIL;
+        esp_mqtt_client_register_event(s_client, ESP_EVENT_ANY_ID, on_mqtt, NULL);
+    }
 
 #if CONFIG_PPG_LINK_HYBRID
     esp_err_t err = usbgw_init(on_usb_cmd);  // Wi-Fi starts in tx_task, unless a gateway answers first
@@ -694,8 +705,8 @@ esp_err_t link_init(void)
     if (err != ESP_OK) return err;
 #endif
     xTaskCreatePinnedToCore(tx_task, "ppg_mqtt_tx", 6144, NULL, 6, &s_tx_task, 0);
-    ESP_LOGI(TAG, "node %s -> %s (topics %s/dev/%s/..., boot %08lx, buffer %u kB)", CONFIG_PPG_DEVICE_ID,
-             CONFIG_PPG_MQTT_BROKER_URI, CONFIG_PPG_MQTT_TOPIC_PREFIX, CONFIG_PPG_DEVICE_ID, (unsigned long)s_boot,
+    ESP_LOGI(TAG, "node %s -> %s (topics %s/dev/%s/..., boot %08lx, buffer %u kB)", nc->device_id,
+             s_wifi ? nc->mqtt_uri : "USB gateway only", nc->mqtt_prefix, nc->device_id, (unsigned long)s_boot,
              (unsigned)(s_ring_size / 1024));
     return ESP_OK;
 }

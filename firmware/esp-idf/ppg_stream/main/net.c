@@ -13,8 +13,15 @@
 #include "nvs_flash.h"
 #include "sdkconfig.h"
 
-#if CONFIG_PPG_WIFI_AUTH_EAP
 #include "esp_eap_client.h"
+#include "nodecfg.h"
+
+// PEAP (network 1 with an EAP username): check the RADIUS server's certificate unless menuconfig
+// turned that off for a PEAP build
+#if CONFIG_PPG_WIFI_AUTH_EAP && !CONFIG_PPG_WIFI_EAP_VALIDATE_SERVER
+#define NET_EAP_VALIDATE 0
+#else
+#define NET_EAP_VALIDATE 1
 #endif
 
 static const char *TAG = "net";
@@ -31,11 +38,11 @@ static bool s_scan_next;
 static volatile bool s_paused;  // net_pause(): radio off on purpose (hybrid link on USB), no retries
 static wifi_ap_record_t s_scan[20];
 
-// Saved networks in order of preference; an empty SSID = not configured. Only #1 can be PEAP.
-static const char *const s_ssid[] = {CONFIG_PPG_WIFI_SSID, CONFIG_PPG_WIFI_SSID2, CONFIG_PPG_WIFI_SSID3};
-static const char *const s_pass[] = {CONFIG_PPG_WIFI_PASSWORD, CONFIG_PPG_WIFI_PASSWORD2, CONFIG_PPG_WIFI_PASSWORD3};
-static const char *const s_dns[] = {CONFIG_PPG_WIFI_DNS, CONFIG_PPG_WIFI_DNS2, CONFIG_PPG_WIFI_DNS3};  // "" = DHCP's
-#define NET_N_APS ((int)(sizeof s_ssid / sizeof s_ssid[0]))
+// Saved networks in order of preference (nodecfg.h: node builder or menuconfig); an empty SSID =
+// not configured. Only #1 can be PEAP (it is when it has an EAP username).
+#define NET_N_APS NC_MAX_WIFI
+static const char *s_ssid[NET_N_APS], *s_pass[NET_N_APS], *s_dns[NET_N_APS];  // dns "" = DHCP's
+static bool s_eap;
 static int s_ap;          // network being tried / in use
 static int s_ap_fails;    // failed attempts on it since it was chosen
 static bool s_ap_next;    // the next retry moves on to the next saved network
@@ -47,10 +54,7 @@ static bool s_ap_next;    // the next retry moves on to the next saved network
 static void use_network(int i)
 {
     wifi_config_t wc = {0};
-    bool eap = false;
-#if CONFIG_PPG_WIFI_AUTH_EAP
-    eap = i == 0;
-#endif
+    bool eap = s_eap && i == 0;
     strlcpy((char *)wc.sta.ssid, s_ssid[i], sizeof wc.sta.ssid);
     if (!eap) {
         strlcpy((char *)wc.sta.password, s_pass[i], sizeof wc.sta.password);
@@ -60,10 +64,8 @@ static void use_network(int i)
     }
     esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &wc);
     if (err != ESP_OK) ESP_LOGW(TAG, "Wi-Fi config for \"%s\" not set: %s", s_ssid[i], esp_err_to_name(err));
-#if CONFIG_PPG_WIFI_AUTH_EAP
     if (eap) esp_wifi_sta_enterprise_enable();
-    else esp_wifi_sta_enterprise_disable();
-#endif
+    else if (s_eap) esp_wifi_sta_enterprise_disable();
 }
 
 static void next_network(void)
@@ -180,13 +182,16 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 esp_err_t net_start(void (*on_ip)(void))
 {
     s_on_ip = on_ip;
-    ESP_LOGW(TAG, "node %s, built " __DATE__ " " __TIME__ ", Wi-Fi \"%s\"%s%s%s%s%s%s%s", CONFIG_PPG_DEVICE_ID,
-             CONFIG_PPG_WIFI_SSID,
-#if CONFIG_PPG_WIFI_AUTH_EAP
-             " (PEAP user \"" CONFIG_PPG_WIFI_EAP_USERNAME "\")",
-#else
-             "",
-#endif
+    const nodecfg_t *nc = nodecfg();
+    for (int i = 0; i < NET_N_APS; i++) {
+        s_ssid[i] = nc->net[i].ssid;
+        s_pass[i] = nc->net[i].pass;
+        s_dns[i] = nc->net[i].dns;
+    }
+    const nc_wifi_t *n1 = &nc->net[0];
+    s_eap = n1->eap_user[0] != 0;
+    ESP_LOGW(TAG, "node %s, built " __DATE__ " " __TIME__ ", Wi-Fi \"%s\"%s%s%s%s%s%s%s%s%s", nc->device_id,
+             s_ssid[0], s_eap ? " (PEAP user \"" : "", s_eap ? n1->eap_user : "", s_eap ? "\")" : "",
              s_ssid[1][0] ? ", then \"" : "", s_ssid[1], s_ssid[1][0] ? "\"" : "",
              s_ssid[2][0] ? ", then \"" : "", s_ssid[2], s_ssid[2][0] ? "\"" : "");
     const esp_timer_create_args_t ta = {.callback = retry_connect, .name = "wifi_retry"};
@@ -200,7 +205,9 @@ esp_err_t net_start(void (*on_ip)(void))
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     s_netif = esp_netif_create_default_wifi_sta();
-    esp_netif_set_hostname(s_netif, "nbe-" CONFIG_PPG_DEVICE_ID);
+    static char host[40];
+    snprintf(host, sizeof host, "nbe-%s", nc->device_id);
+    esp_netif_set_hostname(s_netif, host);
 
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&cfg));
@@ -208,18 +215,16 @@ esp_err_t net_start(void (*on_ip)(void))
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL));
     ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));  // credentials come from sdkconfig
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-#if CONFIG_PPG_WIFI_AUTH_EAP
-    ESP_ERROR_CHECK(esp_eap_client_set_identity((const uint8_t *)CONFIG_PPG_WIFI_EAP_IDENTITY,
-                                                strlen(CONFIG_PPG_WIFI_EAP_IDENTITY)));
-    ESP_ERROR_CHECK(esp_eap_client_set_username((const uint8_t *)CONFIG_PPG_WIFI_EAP_USERNAME,
-                                                strlen(CONFIG_PPG_WIFI_EAP_USERNAME)));
-    ESP_ERROR_CHECK(esp_eap_client_set_password((const uint8_t *)CONFIG_PPG_WIFI_PASSWORD,
-                                                strlen(CONFIG_PPG_WIFI_PASSWORD)));
-#if CONFIG_PPG_WIFI_EAP_VALIDATE_SERVER
-    ESP_ERROR_CHECK(esp_eap_client_use_default_cert_bundle(true));  // RADIUS cert must chain to a public CA
-    if (CONFIG_PPG_WIFI_EAP_DOMAIN[0]) ESP_ERROR_CHECK(esp_eap_client_set_domain_name(CONFIG_PPG_WIFI_EAP_DOMAIN));
-#endif
-#endif
+    if (s_eap) {
+        const char *id = n1->eap_id[0] ? n1->eap_id : "anonymous";
+        ESP_ERROR_CHECK(esp_eap_client_set_identity((const uint8_t *)id, strlen(id)));
+        ESP_ERROR_CHECK(esp_eap_client_set_username((const uint8_t *)n1->eap_user, strlen(n1->eap_user)));
+        ESP_ERROR_CHECK(esp_eap_client_set_password((const uint8_t *)n1->pass, strlen(n1->pass)));
+        if (NET_EAP_VALIDATE) {
+            ESP_ERROR_CHECK(esp_eap_client_use_default_cert_bundle(true));  // RADIUS cert must chain to a public CA
+            if (n1->eap_domain[0]) ESP_ERROR_CHECK(esp_eap_client_set_domain_name(n1->eap_domain));
+        }
+    }
     use_network(0);
 #if CONFIG_PPG_WIFI_HT20
     // 20 MHz channel: a phone hotspot's 40 MHz mode is easily disturbed on crowded 2.4 GHz

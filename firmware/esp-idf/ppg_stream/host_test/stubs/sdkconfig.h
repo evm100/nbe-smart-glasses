@@ -6,6 +6,7 @@
 #define CONFIG_PPG_DEVICE_ID "FNG01"
 #define CONFIG_PPG_SITE "finger"
 #define CONFIG_PPG_BOARD_NAME "XIAO_ESP32S3"
+#define CONFIG_PPG_NODECFG 1
 
 #define CONFIG_PPG_I2C_PORT 0
 #define CONFIG_PPG_I2C_SDA_GPIO 5
@@ -62,6 +63,7 @@
 #define CONFIG_PPG_MQTT_CAM_SHARE_PCT 50
 #elif defined(TEST_MQTT)
 #define CONFIG_PPG_LINK_MQTT 1
+#define CONFIG_PPG_LINK_WIFI 1
 #elif defined(TEST_USB_BIN)
 // camera glasses (sdkconfig.camera): USB binary link + OV2640
 #define CONFIG_PPG_LINK_USB_BIN 1
@@ -79,6 +81,9 @@
 #define CONFIG_PPG_LINK_USB_SERIAL_JTAG 1
 #endif
 #define CONFIG_PPG_TX_BUFFER_BYTES 8192
+#ifdef CONFIG_PPG_LINK_WIFI
+#define CONFIG_PPG_EMBED_CERTS 1  // mqtt_fake.c has the certificate symbols
+#endif
 
 #ifdef TEST_AUX
 // protocol v2.1: auxiliary streams (demo "sweat"), and the camera's frame statistics on camera builds

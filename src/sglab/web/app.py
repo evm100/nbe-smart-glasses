@@ -37,7 +37,7 @@ from ..auth import AuthStore, has_role
 from ..catalog import Catalog
 from ..control import TrialManager
 from ..devices import DeviceDirectory
-from ..firmware import FirmwareStore
+from ..firmware import FirmwareStore, PackageStore
 from ..jobs import JobQueue
 from ..nodes import NodeRegistry
 from ..settings import Settings, load_settings
@@ -65,6 +65,7 @@ class Ctx:
     manager: TrialManager
     token: str | None = None
     firmware: FirmwareStore | None = None
+    packages: PackageStore | None = None              # node-builder firmware packages (generic images)
     processing: dict = field(default_factory=dict)  # session_id -> state (local mode)
     jobs: JobQueue | None = None                    # remote mode: queue for `sglab worker`
     workers_seen: dict = field(default_factory=dict)  # worker name -> time.time() of its last poll
@@ -189,6 +190,7 @@ def create_app(settings: Settings | None = None, token: str | None = None, hub=N
     ctx = Ctx(settings=settings, templates=Jinja2Templates(directory=str(HERE / "templates")), auth=auth,
               registry=registry, hub=hub, directory=directory, manager=TrialManager(settings, directory),
               token=None if auth else token, firmware=FirmwareStore(settings.firmware_dir),
+              packages=PackageStore(settings.firmware_dir / "packages"),
               jobs=JobQueue(settings.db_path) if settings.processing_mode == "remote" else None)
 
     from ..autocuff import CuffManager

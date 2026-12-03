@@ -15,6 +15,7 @@
 #include "camera.h"
 
 #include <stdatomic.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -27,6 +28,7 @@
 
 #include "frame.h"
 #include "link.h"
+#include "nodecfg.h"
 #include "version.h"
 #if CONFIG_PPG_CAMERA_EDGE_FEATURES
 #include "xstream.h"
@@ -34,7 +36,8 @@
 
 static const char *TAG = "camera";
 
-// XIAO ESP32-S3 Sense camera connector
+// XIAO ESP32-S3 Sense camera connector: the defaults; a node-builder config (nodecfg.h, part
+// "ov2640") can wire the camera to other pins
 #define CAM_PIN_XCLK 10
 #define CAM_PIN_SIOD 40
 #define CAM_PIN_SIOC 39
@@ -143,6 +146,17 @@ static volatile uint32_t s_mode = CAM_WIN_MODE_DEFAULT;  // sensor mode while wi
 #define CONFIG_PPG_CAM_FB_COUNT 3
 #endif
 static volatile uint32_t s_ir = CONFIG_PPG_CAM_IR_DUTY;
+static int s_ir_gpio = CONFIG_PPG_CAM_IR_GPIO;  // the node config's ir_led pin, -1 = no IR LED
+#ifdef CONFIG_PPG_CAM_VFLIP
+static bool s_vflip = true;
+#else
+static bool s_vflip = false;
+#endif
+#ifdef CONFIG_PPG_CAM_HMIRROR
+static bool s_hmirror = true;
+#else
+static bool s_hmirror = false;
+#endif
 
 static uint32_t win_max(uint32_t mode)
 {
@@ -178,7 +192,6 @@ static uint32_t nominal_mfps(void)  // sensor frame rate in 1/1000 fps
     return (uint32_t)(1000000000000ULL / ((uint64_t)line_ns() * frame_lines()));
 }
 
-#if CONFIG_PPG_CAM_IR_GPIO >= 0
 #include "driver/ledc.h"
 #define IR_TIMER LEDC_TIMER_1      // timer 0 / channel 0 make the camera's XCLK
 #define IR_CHANNEL LEDC_CHANNEL_1
@@ -188,13 +201,14 @@ static bool s_ir_ok;
 
 static void ir_init(void)
 {
+    if (s_ir_gpio < 0) return;
     ledc_timer_config_t t = {.speed_mode = LEDC_LOW_SPEED_MODE, .duty_resolution = IR_RES, .timer_num = IR_TIMER,
                              // the XCLK timer runs from APB too (S3: one clock source for all LEDC timers)
                              .freq_hz = IR_FREQ_HZ, .clk_cfg = LEDC_USE_APB_CLK};
-    ledc_channel_config_t c = {.gpio_num = CONFIG_PPG_CAM_IR_GPIO, .speed_mode = LEDC_LOW_SPEED_MODE,
+    ledc_channel_config_t c = {.gpio_num = s_ir_gpio, .speed_mode = LEDC_LOW_SPEED_MODE,
                                .channel = IR_CHANNEL, .timer_sel = IR_TIMER, .duty = 0, .hpoint = 0};
     s_ir_ok = ledc_timer_config(&t) == ESP_OK && ledc_channel_config(&c) == ESP_OK;
-    if (!s_ir_ok) ESP_LOGE(TAG, "IR LED on GPIO %d: LEDC setup failed", CONFIG_PPG_CAM_IR_GPIO);
+    if (!s_ir_ok) ESP_LOGE(TAG, "IR LED on GPIO %d: LEDC setup failed", s_ir_gpio);
 }
 
 static void ir_set(bool on)
@@ -205,10 +219,6 @@ static void ir_set(bool on)
     ledc_set_duty(LEDC_LOW_SPEED_MODE, IR_CHANNEL, duty);
     ledc_update_duty(LEDC_LOW_SPEED_MODE, IR_CHANNEL);
 }
-#else
-static void ir_init(void) {}
-static void ir_set(bool on) { (void)on; }
-#endif
 
 // Centre crop (gray8 only): the 80x80 middle of the 240x240 feed at the same pixel scale, only the
 // part of the field of view the eye is in. 12 kB/frame -> 6.4 kB: far below what USB moves.
@@ -324,12 +334,8 @@ static bool apply_window(void)
         err = s->set_framesize(s, CAM_FRAMESIZE);
     }
     atomic_store(&s_relearn, true);  // the frame period may have changed
-#if CONFIG_PPG_CAM_VFLIP
-    s->set_vflip(s, 1);
-#endif
-#if CONFIG_PPG_CAM_HMIRROR
-    s->set_hmirror(s, 1);
-#endif
+    if (s_vflip) s->set_vflip(s, 1);
+    if (s_hmirror) s->set_hmirror(s, 1);
     apply_exposure();
     if (err) {
         ESP_LOGE(TAG, "sensor window %u (clkdiv %u) failed: %d", (unsigned)win, (unsigned)s_clkdiv, err);
@@ -528,25 +534,51 @@ void camera_test_tick(void)  // host_test/sim.c: no tasks there, it calls this p
 }
 #endif
 
+bool camera_configured(void)
+{
+    return nc_part("ov2640", 0) != NULL;
+}
+
+// The node config's camera settings, through the same checks as the run-time "CAM ..." command
+// (before esp_camera_init only the variables change). Without one: the menuconfig values stay.
+static void settings_from_config(const nc_part_t *p)
+{
+    s_ir_gpio = nc_pin(p, "ir_led", CONFIG_PPG_CAM_IR_GPIO);
+    s_vflip = nc_bool(p, "vflip", s_vflip);
+    s_hmirror = nc_bool(p, "hmirror", s_hmirror);
+    if (!nodecfg()->from_blob) return;
+    char cmd[160];
+    const char *mode = nc_str(p, "mode", s_mode == OV2640_MODE_CIF ? "cif" : "svga");
+    snprintf(cmd, sizeof cmd, "FPS=%d EXP=%d GAIN=%d AEC=%d IR=%d MODE=%s CLK=%d WIN=%d",
+             nc_int(p, "fps", (int)s_fps_cap), nc_int(p, "exposure", (int)s_exposure), nc_int(p, "gain", (int)s_gain),
+             nc_bool(p, "aec", s_aec) ? 1 : 0, nc_int(p, "ir_duty", (int)s_ir),
+             strcasecmp(mode, "svga") == 0 ? "SVGA" : "CIF", nc_int(p, "clkdiv", (int)s_clkdiv),
+             nc_int(p, "window", (int)s_win));
+    camera_command(cmd);
+    ESP_LOGI(TAG, "node config: %s", cmd);
+}
+
 bool camera_init(void)
 {
+    const nc_part_t *p = nc_part("ov2640", 0);
+    settings_from_config(p);
     camera_config_t c = {
         .pin_pwdn = -1,
         .pin_reset = -1,
-        .pin_xclk = CAM_PIN_XCLK,
-        .pin_sccb_sda = CAM_PIN_SIOD,
-        .pin_sccb_scl = CAM_PIN_SIOC,
-        .pin_d7 = CAM_PIN_D7,
-        .pin_d6 = CAM_PIN_D6,
-        .pin_d5 = CAM_PIN_D5,
-        .pin_d4 = CAM_PIN_D4,
-        .pin_d3 = CAM_PIN_D3,
-        .pin_d2 = CAM_PIN_D2,
-        .pin_d1 = CAM_PIN_D1,
-        .pin_d0 = CAM_PIN_D0,
-        .pin_vsync = CAM_PIN_VSYNC,
-        .pin_href = CAM_PIN_HREF,
-        .pin_pclk = CAM_PIN_PCLK,
+        .pin_xclk = nc_pin(p, "xclk", CAM_PIN_XCLK),
+        .pin_sccb_sda = nc_pin(p, "siod", CAM_PIN_SIOD),
+        .pin_sccb_scl = nc_pin(p, "sioc", CAM_PIN_SIOC),
+        .pin_d7 = nc_pin(p, "d7", CAM_PIN_D7),
+        .pin_d6 = nc_pin(p, "d6", CAM_PIN_D6),
+        .pin_d5 = nc_pin(p, "d5", CAM_PIN_D5),
+        .pin_d4 = nc_pin(p, "d4", CAM_PIN_D4),
+        .pin_d3 = nc_pin(p, "d3", CAM_PIN_D3),
+        .pin_d2 = nc_pin(p, "d2", CAM_PIN_D2),
+        .pin_d1 = nc_pin(p, "d1", CAM_PIN_D1),
+        .pin_d0 = nc_pin(p, "d0", CAM_PIN_D0),
+        .pin_vsync = nc_pin(p, "vsync", CAM_PIN_VSYNC),
+        .pin_href = nc_pin(p, "href", CAM_PIN_HREF),
+        .pin_pclk = nc_pin(p, "pclk", CAM_PIN_PCLK),
         .xclk_freq_hz = CAM_XCLK_HZ,
         .ledc_timer = LEDC_TIMER_0,
         .ledc_channel = LEDC_CHANNEL_0,
@@ -570,12 +602,8 @@ bool camera_init(void)
     }
     sensor_t *s = esp_camera_sensor_get();
     if (!s) return false;
-#if CONFIG_PPG_CAM_VFLIP
-    s->set_vflip(s, 1);
-#endif
-#if CONFIG_PPG_CAM_HMIRROR
-    s->set_hmirror(s, 1);
-#endif
+    if (s_vflip) s->set_vflip(s, 1);
+    if (s_hmirror) s->set_hmirror(s, 1);
     apply_exposure();
     if (s_win) apply_window();
     ir_init();
@@ -595,7 +623,9 @@ bool camera_ok(void)
 
 void camera_header(pline_t *l)
 {
-    pl_str(l, "H,proto=2,dev=" CONFIG_PPG_DEVICE_ID ",fw=" PPG_FW_VERSION ",sid=1,stream=cam,kind=video");
+    pl_str(l, "H,proto=2,dev=");
+    pl_str(l, nodecfg()->device_id);
+    pl_str(l, ",fw=" PPG_FW_VERSION ",sid=1,stream=cam,kind=video");
     pl_str(l, ",sensor=OV2640,ch=frame,fs=");
     pl_u64(l, s_fps_cap);
     pl_str(l, ",w=");
@@ -626,10 +656,10 @@ void camera_header(pline_t *l)
     pl_str(l, ",win_max=");
     pl_u64(l, win_max(s_win ? s_mode : CAM_WIN_MODE_DEFAULT));
 #endif
-#if CONFIG_PPG_CAM_IR_GPIO >= 0
-    pl_str(l, ",ir=");
-    pl_u64(l, s_ir);
-#endif
+    if (s_ir_gpio >= 0) {
+        pl_str(l, ",ir=");
+        pl_u64(l, s_ir);
+    }
     if (s_aec) {
         pl_str(l, ",aec=1");
     } else {
@@ -638,7 +668,8 @@ void camera_header(pline_t *l)
         pl_str(l, ",gain=");
         pl_u64(l, s_gain);
     }
-    pl_str(l, ",site=" CONFIG_PPG_SITE);
+    pl_str(l, ",site=");
+    pl_str(l, nodecfg()->site);
     pl_str(l, s_ok ? ",sensor_ok=1" : ",sensor_ok=0");
 }
 

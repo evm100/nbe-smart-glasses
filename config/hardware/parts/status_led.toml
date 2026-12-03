@@ -1,0 +1,20 @@
+# Status LED: on while the node streams.
+id = "status_led"
+name = "Status LED"
+sensor = "peripheral"
+driver = "status_led"
+max_per_node = 1
+bus = "gpio"
+help = "Lit while streaming."
+
+[[pin]]
+role = "led"
+label = "LED"
+kind = "output"
+
+[[setting]]
+key = "active_low"
+label = "Active low"
+type = "bool"
+default = false
+help = "The XIAO's user LED (GPIO21) is active low."

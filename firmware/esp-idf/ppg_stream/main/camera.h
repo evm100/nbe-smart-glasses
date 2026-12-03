@@ -14,6 +14,9 @@
 #define CAMERA_SID 1
 
 #if CONFIG_PPG_CAMERA
+// The node has a camera: the node config lists an "ov2640" part, or (no node config) the image was
+// built with one. Only then is camera_init() called.
+bool camera_configured(void);
 // esp_camera_init() with the menuconfig settings. Called once at boot; not retried (a failed init
 // leaves the SCCB I2C port half set up, see legacy notes in camera.c).
 bool camera_init(void);

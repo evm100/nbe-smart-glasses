@@ -10,6 +10,7 @@
 
 #if CONFIG_PPG_AUX
 #include "xstream.h"
+#include "nodecfg.h"
 
 #include <stdatomic.h>
 #include <string.h>
@@ -111,7 +112,9 @@ static void header(const xs_state_t *st)
     char buf[PROTO_MAX_LINE];
     pline_t l;
     pl_begin(&l, buf, sizeof buf);
-    pl_str(&l, "H,proto=2,dev=" CONFIG_PPG_DEVICE_ID ",fw=" PPG_FW_VERSION ",sid=");
+    pl_str(&l, "H,proto=2,dev=");
+    pl_str(&l, nodecfg()->device_id);
+    pl_str(&l, ",fw=" PPG_FW_VERSION ",sid=");
     pl_u64(&l, d->sid);
     pl_str(&l, ",stream=");
     pl_str(&l, d->stream);
@@ -148,7 +151,7 @@ static void header(const xs_state_t *st)
     }
     if (d->extra) pl_str(&l, d->extra);
     pl_str(&l, ",site=");
-    pl_str(&l, d->site ? d->site : CONFIG_PPG_SITE);
+    pl_str(&l, d->site ? d->site : nodecfg()->site);
     pl_str(&l, st->ok ? ",sensor_ok=1" : ",sensor_ok=0");
     send_line(&l);
 }

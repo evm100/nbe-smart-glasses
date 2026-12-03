@@ -5,7 +5,9 @@ cmake_minimum_required(VERSION 3.16)
 # Per-node settings written by firmware/tools/nbe_node.py (node ID, broker, Wi-Fi...).
 # Note: defaults only fill values missing from an existing `sdkconfig`; nbe_node.py also
 # patches sdkconfig directly, so `idf.py build` picks the new values up either way.
-if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.nbe")
+# A build that names its own defaults (the generic node-builder image, firmware/tools/package.py)
+# never picks up a node's sdkconfig.nbe.
+if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.nbe" AND NOT DEFINED SDKCONFIG_DEFAULTS)
     set(SDKCONFIG_DEFAULTS "sdkconfig.defaults;sdkconfig.nbe")
 endif()
 

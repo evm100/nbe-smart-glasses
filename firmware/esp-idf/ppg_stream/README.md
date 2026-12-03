@@ -40,6 +40,40 @@ idf.py -p <PORT> flash             # Linux /dev/ttyACM0, macOS /dev/cu.usbmodem*
 
 If the board isn't detected or flashing fails: hold **BOOT**, plug in USB, release, and flash again.
 
+### From the browser: node builder (firmware 0.10.0)
+
+The **Nodes** page of the NBE server has a node builder: choose the board, add the parts wired to it
+(each part's pins become GPIO fields, from `config/hardware/`), register, then **Flash over USB** from
+Chrome or Edge (Web Serial, esptool-js). The board gets
+
+- one **generic image** for all XIAO ESP32-S3 nodes (`sdkconfig.generic` on top of camera + hybrid:
+  both links and the camera driver are in it, no node ID, no certificate), and
+- a small **config** in the `nbe_cfg` partition (0x11000, 16 kB): node ID, site, Wi-Fi on/off and
+  networks, broker, the node certificate (Wi-Fi nodes only), and every part with its pins and
+  settings (`main/nodecfg.h` describes the format; `src/sglab/hardware.py` writes it, the browser
+  adds the Wi-Fi networks so their passwords never reach the server).
+
+At boot `nodecfg.c` reads the partition. With a valid config it is the whole truth about the board:
+unlisted parts are off (no `ov2640` part = no camera), `link.wifi=0` = USB gateway only. Without one
+(boards flashed the old way, an empty partition, a bad CRC) everything is as set in menuconfig, so
+per-node builds (`nbe_node.py configure`, `build-firmware.sh`) work exactly as before. A builder-
+flashed board names its config in the `H` line (`cfg=<crc>,layout=<crc>`) and sends `CONFIG_ERR`
+when the partition holds a damaged one.
+
+Make and upload the package (the builder flashes the newest one; Update on the Nodes page sends its
+app image over Wi-Fi to builder-flashed nodes):
+
+```bash
+. ~/.espressif/tools/activate_idf_v6.1.sh            # or an ESP-IDF terminal
+python firmware/tools/package.py --build --upload     # build_generic/, then the server (nbe_node.py login)
+# or without uploading: build_generic/packages/s3-generic-<version>.zip -> Nodes page -> Firmware packages
+```
+
+The package's manifest lists the part drivers in the image (`drivers`); the builder greys out parts
+whose driver is missing. `package.py` refuses a build with a node key in it. A board's first builder
+flash must be **Flash firmware + config** (it writes the partition table with `nbe_cfg`); after that,
+**Write config only** changes pins, settings or Wi-Fi in seconds.
+
 ### Wi-Fi node (MQTT link)
 
 Don't set this up by hand: `python ../../tools/nbe_node.py configure <ID>` writes the
@@ -213,6 +247,12 @@ the firmware keeps retrying once per second and answers `START` with a `SENSOR_E
 
 ## Adding a sensor
 
+To make it selectable in the node builder: add `config/hardware/parts/<id>.toml` (its pins and
+settings; see `config/hardware/README.md`) with `driver = "<id>"`, read its pins / settings in the
+driver from the node config (`nc_part("<id>", 0)`, `nc_pin()`, `nc_int()`, see `main/nodecfg.h` and
+how `camera.c` does it), and list the driver in `drivers()` in `firmware/tools/package.py`. Until a
+package has the driver, the builder shows the part greyed out.
+
 Further sensors (sweat glucose / lactate / cortisol / uric acid, temperature, anything ≤ ~20 Hz) and
 values computed on the board are **auxiliary streams** (protocol v2.1, `../../PROTOCOL.md`): each has
 its own `H` line and sends `$M,<sid>,<seq>,<t_us>,<values>` lines, on any link. The server reads the
@@ -305,7 +345,8 @@ It catches logic and C errors, not ESP-IDF API mismatches; only a real `idf.py b
 ```
 CMakeLists.txt          project (ESP-IDF)
 sdkconfig.defaults      target esp32s3, 1 kHz tick, console on UART0, 8 MB flash, PSRAM, OTA partitions + rollback
-partitions.csv          two ~4 MB app slots for over-the-air updates
+partitions.csv          two ~4 MB app slots for over-the-air updates, nbe_cfg (node-builder config)
+sdkconfig.generic       overlay for the node builder's generic image (camera + hybrid, no node identity)
 sdkconfig.nbe           (generated, not committed) per-node values from nbe_node.py
 sdkconfig.camera        overlay for camera glasses (USB binary link + OV2640), see "Camera glasses"
 sdkconfig.hybrid        overlay on top of it: Wi-Fi + USB takeover, sized for the camera, see "Hybrid"
@@ -326,6 +367,7 @@ main/xstream.c/.h       auxiliary streams (protocol v2.1): descriptors, H lines,
 main/xstream_demo.c     synthetic demo stream (sid 2 "sweat")
 main/xstream_template.c copy-me template for a new sensor (not built), see "Adding a sensor"
 main/frame.c/.h         binary records (MQTT frames, USB envelopes, frame records), CRC-32
+main/nodecfg.c/.h       node config from the nbe_cfg partition (node builder), else the menuconfig values
 main/ota.c/.h           over-the-air update ("OTA <token>" command), rollback if the new build can't reach the broker
 main/net.c/.h           Wi-Fi station (PSK or PEAP, up to 3 saved networks), reconnect back-off, SNTP
 main/certs/             (generated, not committed) node certificate + key

@@ -1,0 +1,153 @@
+# OV2640 camera (the XIAO ESP32-S3 Sense's camera module), eye video. Firmware: main/camera.c.
+# Frame size, crop and pixel format are fixed by the firmware image (shown in the builder from the
+# package manifest); everything here is also changeable at run time (live page / "CAM ..." command).
+id = "ov2640"
+name = "OV2640 eye camera"
+sensor = "eye_camera"
+driver = "ov2640"
+max_per_node = 1
+bus = "camera"
+uses_i2c_port = true
+help = "Parallel camera (8 data lines + sync) with its own control bus (SCCB, one of the chip's two I2C controllers). Optional IR LED gate."
+
+[[pin]]
+role = "xclk"
+label = "XCLK"
+kind = "output"
+[[pin]]
+role = "pclk"
+label = "PCLK"
+kind = "input"
+[[pin]]
+role = "vsync"
+label = "VSYNC"
+kind = "input"
+[[pin]]
+role = "href"
+label = "HREF"
+kind = "input"
+[[pin]]
+role = "siod"
+label = "SIOD (SCCB SDA)"
+kind = "any"
+[[pin]]
+role = "sioc"
+label = "SIOC (SCCB SCL)"
+kind = "any"
+[[pin]]
+role = "d0"
+label = "D0"
+kind = "input"
+[[pin]]
+role = "d1"
+label = "D1"
+kind = "input"
+[[pin]]
+role = "d2"
+label = "D2"
+kind = "input"
+[[pin]]
+role = "d3"
+label = "D3"
+kind = "input"
+[[pin]]
+role = "d4"
+label = "D4"
+kind = "input"
+[[pin]]
+role = "d5"
+label = "D5"
+kind = "input"
+[[pin]]
+role = "d6"
+label = "D6"
+kind = "input"
+[[pin]]
+role = "d7"
+label = "D7"
+kind = "input"
+[[pin]]
+role = "ir_led"
+label = "IR LED gate"
+kind = "output"
+optional = true
+
+[[setting]]
+key = "mode"
+label = "Sensor mode"
+type = "choice"
+choices = [["cif", "CIF (fast, coarser pixels)"], ["svga", "SVGA (finer, half the rate)"]]
+default = "cif"
+
+[[setting]]
+key = "window"
+label = "Zoom window"
+type = "int"
+min = 0
+max = 600
+unit = "sensor px (0 = whole view)"
+default = 160
+help = "Side of the square the frame is scaled from: CIF px (max 296) or SVGA px (max 600). Smaller = narrower view."
+
+[[setting]]
+key = "clkdiv"
+label = "Clock divider"
+type = "int"
+min = 0
+max = 63
+default = 3
+help = "3 = ~25 fps in CIF on the boards tested so far (docs/EYE_CAMERA.md)."
+
+[[setting]]
+key = "fps"
+label = "Frame rate cap"
+type = "int"
+min = 0
+max = 120
+unit = "fps (0 = no cap)"
+default = 0
+
+[[setting]]
+key = "aec"
+label = "Auto exposure"
+type = "bool"
+default = false
+help = "Off by default: auto exposure makes the brightness hunt, which the eye tracker reads as motion."
+
+[[setting]]
+key = "exposure"
+label = "Exposure"
+type = "int"
+min = 0
+max = 1200
+unit = "lines"
+default = 320
+
+[[setting]]
+key = "gain"
+label = "Gain"
+type = "int"
+min = 0
+max = 30
+default = 4
+
+[[setting]]
+key = "ir_duty"
+label = "IR LED brightness"
+type = "int"
+min = 0
+max = 100
+unit = "%"
+default = 100
+
+[[setting]]
+key = "vflip"
+label = "Flip vertically"
+type = "bool"
+default = true
+
+[[setting]]
+key = "hmirror"
+label = "Mirror horizontally"
+type = "bool"
+default = true

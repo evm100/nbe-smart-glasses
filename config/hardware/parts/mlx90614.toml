@@ -1,0 +1,27 @@
+# MLX90614 infrared thermometer (datasheets/). No firmware driver yet: the builder shows it greyed out
+# until a firmware package lists "mlx90614" in its drivers (write it from main/xstream_template.c).
+id = "mlx90614"
+name = "MLX90614 IR thermometer"
+sensor = "skin_temp"
+driver = "mlx90614"
+max_per_node = 1
+bus = "i2c"
+i2c_address = 0x5A
+help = "Skin temperature at the temple, on the same I2C wires as the PPG sensor."
+
+[[pin]]
+role = "sda"
+label = "SDA"
+kind = "i2c_sda"
+
+[[pin]]
+role = "scl"
+label = "SCL"
+kind = "i2c_scl"
+
+[[setting]]
+key = "rate_mhz"
+label = "Rate"
+type = "choice"
+choices = [["1000", "1 Hz"], ["2000", "2 Hz"], ["5000", "5 Hz"]]
+default = "1000"

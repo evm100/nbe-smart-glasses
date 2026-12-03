@@ -8,6 +8,7 @@ the node's retained MQTT status message, see mqtt_hub.py.
 """
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 import threading
@@ -34,6 +35,7 @@ CREATE TABLE IF NOT EXISTS nodes (
     cert_fp      TEXT,          -- SHA-256 fingerprint of the current client cert
     cert_expires TEXT,
     mac          TEXT           -- Wi-Fi MAC as last reported in the node's status (firmware >= 0.6.2)
+    , layout     TEXT           -- node-builder layout (JSON, sglab.hardware), NULL = flashed the old way
 );
 """
 MAC_RE = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")
@@ -50,9 +52,11 @@ class NodeRegistry:
         self.con.row_factory = sqlite3.Row
         self.con.execute("PRAGMA journal_mode=WAL")
         self.con.executescript(SCHEMA)
-        if "mac" not in {r[1] for r in self.con.execute("PRAGMA table_info(nodes)")}:  # DBs from before 0.6.2
-            self.con.execute("ALTER TABLE nodes ADD COLUMN mac TEXT")
-            self.con.commit()
+        cols = {r[1] for r in self.con.execute("PRAGMA table_info(nodes)")}
+        for col in ("mac", "layout"):  # DBs from before 0.6.2 / the node builder
+            if col not in cols:
+                self.con.execute(f"ALTER TABLE nodes ADD COLUMN {col} TEXT")
+        self.con.commit()
         self.pki = PKI(pki_dir)
         self.lock = threading.RLock()
         self._enabled: tuple[float, set[str]] = (0.0, set())
@@ -74,12 +78,20 @@ class NodeRegistry:
                 raise
             self._enabled = (0.0, set())
 
+    @staticmethod
+    def _row(r: dict) -> dict:
+        try:
+            r["layout"] = json.loads(r["layout"]) if r.get("layout") else None
+        except ValueError:
+            r["layout"] = None
+        return r
+
     def nodes(self) -> list[dict]:
-        return self._q("SELECT * FROM nodes ORDER BY node_id")
+        return [self._row(r) for r in self._q("SELECT * FROM nodes ORDER BY node_id")]
 
     def node(self, node_id: str) -> dict | None:
         r = self._q("SELECT * FROM nodes WHERE node_id=?", (str(node_id).strip().upper(),))
-        return r[0] if r else None
+        return self._row(r[0]) if r else None
 
     def enabled_ids(self) -> set[str]:
         """Called for every MQTT message, so cached for a few seconds (writes invalidate it)."""
@@ -93,7 +105,8 @@ class NodeRegistry:
         d = self.pki.dir / "nodes"
         return d / f"{node_id}.key", d / f"{node_id}.crt"
 
-    def register(self, node_id: str, name: str = "", site: str = "", notes: str = "", by: str = "") -> dict:
+    def register(self, node_id: str, name: str = "", site: str = "", notes: str = "", by: str = "",
+                 layout: dict | None = None) -> dict:
         node_id = node_id.strip().upper()
         if not NODE_ID_RE.match(node_id) or node_id in RESERVED:
             raise NodeError("node ID: 2-32 characters, A-Z 0-9 _ -, starting with a letter or digit (e.g. FNG02)")
@@ -101,10 +114,11 @@ class NodeRegistry:
             raise NodeError(f"node {node_id} already exists (use credentials / rotate)")
         key_p, crt_p = self._paths(node_id)
         cert = self.pki.issue_to(node_id, key_p, crt_p)
-        self._w("INSERT INTO nodes (node_id, name, site, notes, enabled, created_by, created_at, cert_fp, cert_expires)"
-                " VALUES (?,?,?,?,1,?,?,?,?)",
+        self._w("INSERT INTO nodes (node_id, name, site, notes, enabled, created_by, created_at, cert_fp, cert_expires,"
+                " layout) VALUES (?,?,?,?,1,?,?,?,?,?)",
                 (node_id, name or node_id, site, notes, by, datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                 fingerprint(cert), cert.not_valid_after_utc.isoformat(timespec="seconds")))
+                 fingerprint(cert), cert.not_valid_after_utc.isoformat(timespec="seconds"),
+                 json.dumps(layout) if layout else None))
         return self.node(node_id)
 
     def rotate(self, node_id: str) -> dict:
@@ -128,6 +142,14 @@ class NodeRegistry:
                 if k in allowed and v is not None}
         if sets:
             self._w(f"UPDATE nodes SET {', '.join(f'{k}=?' for k in sets)} WHERE node_id=?", (*sets.values(), node_id))
+        return self.node(node_id)
+
+    def set_layout(self, node_id: str, layout: dict | None) -> dict:
+        """The node-builder layout (already checked by sglab.hardware.check)."""
+        node_id = str(node_id).strip().upper()
+        if not self.node(node_id):
+            raise NodeError(f"unknown node {node_id}")
+        self._w("UPDATE nodes SET layout=? WHERE node_id=?", (json.dumps(layout) if layout else None, node_id))
         return self.node(node_id)
 
     def set_mac(self, node_id: str, mac: str) -> None:

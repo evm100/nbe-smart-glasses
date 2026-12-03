@@ -25,6 +25,7 @@
 
 #include "link.h"
 #include "ota.h"
+#include "nodecfg.h"
 
 static const char *TAG = "ota";
 
@@ -129,12 +130,13 @@ void link_ota(const char *token)
         set_state("failed: bad OTA command");
         return;
     }
-    if (!CONFIG_PPG_OTA_URL[0]) {
+    const char *url = nodecfg()->ota_url;
+    if (!url[0]) {
         set_state("failed: no OTA URL in this build");
         return;
     }
     if (atomic_exchange(&s_running, true)) return;  // one update at a time
-    snprintf(s_url, sizeof s_url, "%s/%s", CONFIG_PPG_OTA_URL, token);
+    snprintf(s_url, sizeof s_url, "%s/%s", url, token);
     if (xTaskCreatePinnedToCore(ota_task, "ppg_ota", 8192, NULL, 4, NULL, 0) != pdPASS) {
         atomic_store(&s_running, false);
         set_state("failed: out of memory");

@@ -1,0 +1,111 @@
+# Seeed XIAO ESP32-S3 Sense: the XIAO ESP32-S3 plus the camera / microphone / SD expansion board.
+# Pin facts: Seeed's XIAO ESP32-S3 pinout and the ESP32-S3 datasheet (strapping pins, octal PSRAM).
+id = "xiao_esp32s3_sense"
+name = "Seeed XIAO ESP32-S3 Sense"
+chip = "esp32s3"
+firmware = "s3-generic"
+board_name = "XIAO-ESP32S3-Sense"
+gpio_max = 48
+i2c_ports = 2
+help = "8 MB flash, 8 MB PSRAM, OV2640 camera connector. Header pins D0-D10; the camera uses its own pins."
+
+[labels]
+"1" = "D0"
+"2" = "D1"
+"3" = "D2"
+"4" = "D3"
+"5" = "D4 / SDA"
+"6" = "D5 / SCL"
+"43" = "D6 / TX"
+"44" = "D7 / RX"
+"7" = "D8 / SCK"
+"8" = "D9 / MISO"
+"9" = "D10 / MOSI"
+"21" = "user LED"
+"10" = "cam XCLK"
+"40" = "cam SIOD"
+"39" = "cam SIOC"
+"48" = "cam D7"
+"11" = "cam D6"
+"12" = "cam D5"
+"14" = "cam D4"
+"16" = "cam D3"
+"18" = "cam D2"
+"17" = "cam D1"
+"15" = "cam D0"
+"38" = "cam VSYNC"
+"47" = "cam HREF"
+"13" = "cam PCLK"
+
+[unusable]
+"22" = "doesn't exist on the ESP32-S3"
+"23" = "doesn't exist on the ESP32-S3"
+"24" = "doesn't exist on the ESP32-S3"
+"25" = "doesn't exist on the ESP32-S3"
+"26" = "SPI flash / PSRAM"
+"27" = "SPI flash / PSRAM"
+"28" = "SPI flash / PSRAM"
+"29" = "SPI flash / PSRAM"
+"30" = "SPI flash / PSRAM"
+"31" = "SPI flash / PSRAM"
+"32" = "SPI flash / PSRAM"
+"33" = "octal PSRAM"
+"34" = "octal PSRAM"
+"35" = "octal PSRAM"
+"36" = "octal PSRAM"
+"37" = "octal PSRAM"
+
+[caution]
+"0" = "BOOT strapping pin (the BOOT button): must be high at reset"
+"3" = "strapping pin (JTAG source)"
+"45" = "strapping pin (flash voltage): must be low at reset"
+"46" = "strapping pin (boot mode)"
+"19" = "USB D-: flashing and the USB link stop working"
+"20" = "USB D+: flashing and the USB link stop working"
+"43" = "UART0 TX: the boot log comes out here"
+"44" = "UART0 RX (console)"
+"41" = "PDM microphone on the Sense board"
+"42" = "PDM microphone on the Sense board"
+"10" = "camera connector (XCLK)"
+"40" = "camera connector (SIOD)"
+"39" = "camera connector (SIOC)"
+"48" = "camera connector (D7)"
+"11" = "camera connector (D6)"
+"12" = "camera connector (D5)"
+"14" = "camera connector (D4)"
+"16" = "camera connector (D3)"
+"18" = "camera connector (D2)"
+"17" = "camera connector (D1)"
+"15" = "camera connector (D0)"
+"38" = "camera connector (VSYNC)"
+"47" = "camera connector (HREF)"
+"13" = "camera connector (PCLK)"
+
+[defaults.max30102]
+pins = { sda = 5, scl = 6, int = -1 }
+
+[defaults.ov2640]
+# the Sense board's camera connector
+pins = { xclk = 10, siod = 40, sioc = 39, d7 = 48, d6 = 11, d5 = 12, d4 = 14, d3 = 16, d2 = 18, d1 = 17, d0 = 15, vsync = 38, href = 47, pclk = 13, ir_led = 1 }
+
+[defaults.status_led]
+pins = { led = 21 }
+settings = { active_low = true }
+
+[defaults.button]
+pins = { button = 2 }
+
+[defaults.mlx90614]
+pins = { sda = 5, scl = 6 }
+
+[[preset]]
+name = "Camera glasses (camera + PPG, Wi-Fi + USB)"
+site = "glasses"
+wifi = true
+parts = ["ov2640", "max30102", "status_led"]
+
+[[preset]]
+name = "Camera glasses, USB only (gateway)"
+site = "glasses"
+wifi = false
+parts = ["ov2640", "max30102", "status_led"]

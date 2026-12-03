@@ -1,0 +1,97 @@
+# MAX30102 pulse oximeter / heart-rate sensor (datasheets/). Firmware: main/max30102.c.
+id = "max30102"
+name = "MAX30102 pulse sensor"
+sensor = "ppg"
+driver = "max30102"
+max_per_node = 1
+bus = "i2c"
+i2c_address = 0x57
+help = "Red / IR reflectance PPG on I2C. INT is optional: without it the FIFO is polled every 5 ms."
+
+[[pin]]
+role = "sda"
+label = "SDA"
+kind = "i2c_sda"
+
+[[pin]]
+role = "scl"
+label = "SCL"
+kind = "i2c_scl"
+
+[[pin]]
+role = "int"
+label = "INT"
+kind = "input"
+optional = true
+
+[[setting]]
+key = "mode"
+label = "LED mode"
+type = "choice"
+choices = [["hr", "Heart rate (red LED)"], ["spo2", "SpO2 (red + IR)"]]
+default = "hr"
+
+[[setting]]
+key = "sample_rate"
+label = "Sample rate"
+type = "choice"
+choices = [["50", "50"], ["100", "100"], ["200", "200"], ["400", "400"], ["800", "800"], ["1000", "1000"], ["1600", "1600"], ["3200", "3200"]]
+default = "1000"
+help = "Samples/s inside the sensor, before averaging. Output rate = sample rate / averaging."
+
+[[setting]]
+key = "avg"
+label = "Averaging"
+type = "choice"
+choices = [["1", "off"], ["2", "2"], ["4", "4"], ["8", "8"], ["16", "16"], ["32", "32"]]
+default = "8"
+
+[[setting]]
+key = "pulse_width"
+label = "Pulse width"
+type = "choice"
+choices = [["69", "69 us (15-bit)"], ["118", "118 us (16-bit)"], ["215", "215 us (17-bit)"], ["411", "411 us (18-bit)"]]
+default = "411"
+help = "Not every rate works with every pulse width: the board reports a timing warning (SENSOR_ERR) if not."
+
+[[setting]]
+key = "adc_range"
+label = "ADC range"
+type = "choice"
+choices = [["2048", "2048 nA"], ["4096", "4096 nA"], ["8192", "8192 nA"], ["16384", "16384 nA"]]
+default = "16384"
+
+[[setting]]
+key = "red_ma_x10"
+label = "Red LED"
+type = "int"
+min = 0
+max = 510
+step = 2
+unit = "x 0.1 mA"
+default = 200
+help = "200 = 20 mA. Raise for weak signals (glasses), lower if the counts saturate near 262143."
+
+[[setting]]
+key = "ir_ma_x10"
+label = "IR LED"
+type = "int"
+min = 0
+max = 510
+step = 2
+unit = "x 0.1 mA"
+default = 64
+help = "SpO2 mode only."
+
+[[setting]]
+key = "i2c_hz"
+label = "I2C clock"
+type = "choice"
+choices = [["100000", "100 kHz"], ["400000", "400 kHz"]]
+default = "400000"
+
+[[setting]]
+key = "pullups"
+label = "Internal pull-ups"
+type = "bool"
+default = true

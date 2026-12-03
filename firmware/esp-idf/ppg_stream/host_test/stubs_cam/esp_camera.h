@@ -9,8 +9,7 @@ typedef enum { PIXFORMAT_GRAYSCALE, PIXFORMAT_JPEG } pixformat_t;
 typedef enum { FRAMESIZE_96X96, FRAMESIZE_QQVGA, FRAMESIZE_128X128, FRAMESIZE_240X240, FRAMESIZE_QVGA, FRAMESIZE_VGA } framesize_t;
 typedef enum { CAMERA_FB_IN_PSRAM } camera_fb_location_t;
 typedef enum { CAMERA_GRAB_LATEST } camera_grab_mode_t;
-typedef enum { LEDC_TIMER_0 } ledc_timer_t;
-typedef enum { LEDC_CHANNEL_0 } ledc_channel_t;
+#include "driver/ledc.h"
 typedef struct {
     int pin_pwdn, pin_reset, pin_xclk, pin_sccb_sda, pin_sccb_scl;
     int pin_d7, pin_d6, pin_d5, pin_d4, pin_d3, pin_d2, pin_d1, pin_d0, pin_vsync, pin_href, pin_pclk;

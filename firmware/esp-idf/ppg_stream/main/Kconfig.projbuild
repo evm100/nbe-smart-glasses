@@ -20,6 +20,26 @@ menu "PPG stream (MAX30102)"
         config PPG_BOARD_NAME
             string "Board name"
             default "XIAO_ESP32S3"
+
+        config PPG_NODECFG
+            bool "Read the node's settings from the nbe_cfg partition (node builder)"
+            default y
+            help
+                The Nodes page of the NBE server flashes boards from the browser: one generic image
+                plus a small config partition (nbe_cfg, see partitions.csv) with the node ID, Wi-Fi,
+                broker, certificate, and which sensors are wired to which pins (main/nodecfg.h).
+                When the partition holds a valid config it overrides the menuconfig values in this
+                menu, "Wiring", "Sensor", "Wi-Fi", "MQTT" and the camera's run-time settings; when
+                it is empty (boards flashed the old way) everything is as configured here.
+
+        config PPG_EMBED_CERTS
+            bool "Build the node certificate into the image (main/certs/)"
+            default y
+            depends on PPG_LINK_WIFI
+            help
+                The per-node way (nbe_node.py configure / build-firmware.sh). Off for the generic
+                image the node builder flashes (sdkconfig.generic): there the certificate comes
+                from the nbe_cfg partition, so the image holds no secret and fits every node.
     endmenu
 
     # ------------------------------------------------------------------
