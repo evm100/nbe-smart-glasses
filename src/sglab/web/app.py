@@ -363,6 +363,7 @@ def create_app(settings: Settings | None = None, token: str | None = None, hub=N
             images[r["stream"]] = imgs
         return ctx.render(request, "session.html", {
             "s": s, "doc": doc, "images": images, "processing": ctx.processing_state(s["session_id"]),
+            "t0_unix": session_t0_unix(doc, s["events"]),  # wall clock of t_s = 0: real times on the page
             "streams": [st["stream"] for st in s["streams"]],
             "roles": sorted({st.get("role") for st in s["streams"] if st.get("role")}),
             "videos": [v["stream"] for v in (doc.get("video") or []) if v.get("fmt", "gray8") == "gray8"],

@@ -21,6 +21,27 @@ main { max-width: 1440px; }
 .toc { display: flex; gap: 4px 14px; flex-wrap: wrap; font-size: 13px; }
 .toc a { text-decoration: none; }
 h2 { scroll-margin-top: 56px; }
+/* events table under the view bar: activities (start → end) and single events */
+details.evs { margin-top: 10px; }
+/* plot toolbar: a worded "Reset" instead of Plotly's house icon */
+.modebar-btn.reset-btn { display: inline-flex; align-items: center; }
+.modebar-btn .reset-txt { font: 600 11px system-ui, sans-serif; color: var(--text-2); border: 1px solid var(--border); border-radius: 4px;
+                          padding: 1px 6px; line-height: 14px; background: var(--surface); }
+.modebar-btn:hover .reset-txt { color: var(--text); border-color: var(--text-2); }
+.js-plotly-plot .annotation[data-index] .cursor-pointer, .js-plotly-plot .annotation .cursor-pointer { cursor: pointer; }
+details.evs > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+details.evs > summary .note { font-weight: 400; }
+.ev-wrap { max-height: 300px; overflow: auto; padding: 0; }
+.ev-wrap table { width: 100%; }
+.ev-wrap thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+.ev-wrap td { font-variant-numeric: tabular-nums; vertical-align: middle; }
+.ev-wrap td.when small { color: var(--text-2); margin-left: 6px; }
+.ev-wrap tr.discarded td { color: var(--muted); }
+.ev-wrap tr.discarded td.name { text-decoration: line-through; }
+.ev-wrap .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 7px; vertical-align: -1px; border: 1px solid; }
+.ev-wrap .sw.pt { border-radius: 50%; background: none !important; border-color: var(--muted) !important; }
+.ev-wrap .go { display: flex; gap: 4px; justify-content: flex-end; white-space: nowrap; }
+.ev-wrap .go button { padding: 1px 8px; font-size: 12px; }
 h2 .note { font-weight: 400; margin-left: 6px; }
 .plot { width: 100%; height: 300px; }
 .res { font-size: 12px; color: var(--text-2); margin-top: 2px; min-height: 1.3em; }
@@ -78,10 +99,15 @@ details.sec > summary { cursor: pointer; font-weight: 600; font-size: 16px; marg
     <button data-z="all" class="on">Whole recording</button><button data-z="600">10 min</button><button data-z="60">1 min</button><button data-z="10">10 s</button>
   </span>
   <button id="v-prev" title="Move earlier">◀</button><button id="v-next" title="Move later">▶</button>
-  <label class="note">Go to <select id="v-jump"><option value="">an event…</option></select></label>
   <span class="grow"></span>
   <span class="note">All plots share this time range. Drag on any plot to zoom in — detail is re-loaded at full resolution. Double-click to see everything. Click to move the cursor.</span>
 </div>
+<details class="evs" id="evs" open><summary>Events <span class="note" id="evs-sum"></span></summary>
+  <div class="card ev-wrap"><table>
+    <thead><tr><th>Event</th><th>Kind</th><th>Start</th><th>End</th><th class="num">Duration</th><th>Details</th><th>Source</th><th></th></tr></thead>
+    <tbody id="ev-rows"></tbody></table></div>
+  <div class="note" style="margin-top:4px">Times: session time (from the start of the recording), then the time of day. <b>Go to</b> fits an activity to the plots with a margin on each side; <b>Start</b> / <b>End</b> show 1 minute around that moment.</div>
+</details>
 <div class="toc" id="toc" style="margin-top:10px"></div>
 
 <h2 id="sec-signal">Pulse signal <span class="note">PPG</span></h2>
@@ -89,7 +115,7 @@ details.sec > summary { cursor: pointer; font-weight: 600; font-size: 16px; marg
   <div class="controls">
     <label>Stream <select id="sig-stream">{% for x in streams %}<option>{{ x }}</option>{% endfor %}</select></label>
     <span class="seg" id="sig-source"><button data-s="filtered" class="on">Filtered</button><button data-s="raw">Raw counts</button></span>
-    <span class="note">Red shading = windows the quality check rejected. ● = beat accepted, ○ = beat rejected (shown when 3 min or less is visible). Vertical lines = events.</span>
+    <span class="note">Shaded bands = activities (start → end). ● = beat accepted, ○ = beat rejected (shown when 3 min or less is visible). Vertical lines = single events.</span>
   </div>
   <div id="sig" class="plot" style="height:320px"></div>
   <div class="res" id="sig-res"></div>
@@ -183,20 +209,20 @@ details.sec > summary { cursor: pointer; font-weight: 600; font-size: 16px; marg
   <div id="feat" class="plot" style="height:400px"></div>
 </div>
 
-<h2 id="sec-events">Events</h2>
+<h2 id="sec-events">Event log <span class="note">every entry, as recorded</span></h2>
 <div class="card scroll">
 <table>
-  <thead><tr><th class="num">Time</th><th>Kind</th><th>Source</th><th class="num">SBP</th><th class="num">DBP</th>
+  <thead><tr><th class="num">Time</th><th>Clock</th><th>Kind</th><th>Source</th><th class="num">SBP</th><th class="num">DBP</th>
     <th class="num">HR</th><th class="num">SpO2</th><th>Label</th><th></th></tr></thead>
   <tbody>
   {% for e in s.events %}
-    <tr><td class="num">{{ '%d:%04.1f'|format((e.t_s // 60)|int, e.t_s % 60) }}</td><td>{{ e.kind }}</td><td>{{ e.source or '' }}</td>
+    <tr><td class="num">{{ '%d:%04.1f'|format((e.t_s // 60)|int, e.t_s % 60) }}</td><td class="clk" data-t="{{ e.t_s }}"></td><td>{{ e.kind }}</td><td>{{ e.source or '' }}</td>
       <td class="num">{{ '%g'|format(e.sys_mmhg) if e.sys_mmhg is not none else '' }}</td>
       <td class="num">{{ '%g'|format(e.dia_mmhg) if e.dia_mmhg is not none else '' }}</td>
       <td class="num">{{ '%g'|format(e.hr_bpm) if e.hr_bpm is not none else '' }}</td>
       <td class="num">{{ '%g'|format(e.spo2_pct) if e.spo2_pct is not none else '' }}</td>
       <td>{{ e.label or '' }}</td><td><button class="link" onclick="goTo({{ e.t_s }})">show</button></td></tr>
-  {% else %}<tr><td colspan="9" class="note">No events were logged in this recording.</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="10" class="note">No events were logged in this recording.</td></tr>{% endfor %}
   </tbody>
 </table>
 </div>
@@ -270,6 +296,7 @@ details.sec > summary { cursor: pointer; font-weight: 600; font-size: 16px; marg
 const SID = {{ s.session_id|tojson }};
 const EVENTS = {{ s.events|tojson }};
 const DURATION = {{ (s.duration_s or 0)|tojson }};
+const T0_UNIX = {{ t0_unix|tojson }};  // unix time of t_s = 0 (sglab.timebase), for times of day
 const PROCESSING = {{ (processing or '')|tojson }};
 const AUTH = {{ 'true' if auth_enabled else 'false' }};
 const $ = id => document.getElementById(id);
@@ -308,22 +335,106 @@ function baseLayout(extra) {
   };
   for (const [k, v] of Object.entries(extra || {})) L[k] = (k === 'xaxis' || k === 'yaxis') ? Object.assign(L[k], v) : v;
   L.shapes = (L.shapes || []).concat(cursorShape());
+  L.annotations = (L.annotations || []).concat(eventAnnotations());
+  if (ACT_ROWS) {  // a strip above the plot for the activity names (one row per overlap level), the legend above it
+    const leg = L.showlegend !== false;
+    L.margin = Object.assign({}, L.margin, {t: Math.max((L.margin || {}).t || 0, (leg ? 26 : 6) + 21 * ACT_ROWS)});
+    if (leg) L.legend = Object.assign({}, L.legend, {yref: 'container', y: 1, yanchor: 'top', x: 0, xanchor: 'left'});  // the toolbar is top right
+  }
   return L;
 }
 const yax = (title, more) => Object.assign({title: {text: title, standoff: 6}, gridcolor: css('--grid'), zeroline: false, linecolor: css('--border'), fixedrange: true}, more || {});
-const CFG = {responsive: true, displaylogo: false, modeBarButtonsToRemove: ['lasso2d', 'select2d', 'autoScale2d', 'zoomIn2d', 'zoomOut2d'], doubleClick: false};
+const CFG = {responsive: true, displaylogo: false, modeBarButtonsToRemove: ['lasso2d', 'select2d', 'autoScale2d', 'zoomIn2d', 'zoomOut2d', 'resetScale2d'], doubleClick: false,
+  modeBarButtonsToAdd: [{name: 'reset', title: 'Reset: show the whole recording', click: () => setView(FULL[0], FULL[1]),
+    icon: () => { const t = document.createElement('span'); t.className = 'reset-txt'; t.textContent = 'Reset';
+                  queueMicrotask(() => t.parentElement && t.parentElement.classList.add('reset-btn')); return t; }}]};
 const cursorShape = () => CURSOR == null ? [] : [{type: 'line', name: 'cursor', x0: CURSOR, x1: CURSOR, yref: 'paper', y0: 0, y1: 1, line: {color: css('--accent'), width: 1.5}}];
 
-function eventShapes() {
-  return EVENTS.filter(e => e.kind !== 'device' || /BTN|OVF|ERR/.test(e.label || '')).map(e => ({
-    type: 'line', x0: e.t_s, x1: e.t_s, yref: 'paper', y0: 0, y1: 1, layer: 'below',
-    line: {color: e.kind === 'bp' ? css('--text-2') : css('--muted'), width: 1, dash: e.kind === 'bp' ? 'solid' : 'dot'}}));
+// ---- events: activities and single events
+// The live page logs an activity as the markers "start: NAME" and "end: NAME (started at T s, lasted …)"
+// (or "discarded: NAME (started at T s)"); a cued session as "cued session started: NAME" and
+// "cued session <status>: NAME". They are paired here into activities (a shaded band on every plot,
+// named above it); every other event is a single moment (a vertical line).
+const wallT = t => T0_UNIX == null ? '' : new Date((T0_UNIX + t) * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false});
+// categorical hues (dataviz reference palette, validated light + dark; blue/orange last: the PPG traces use them)
+const ACT_HUES = {light: ['#00b894', '#6a4ce2', '#f2a600', '#ee7fac', '#008a17', '#257de0', '#f47230'],
+                  dark: ['#00a888', '#9887ef', '#d28e05', '#e24d8b', '#0aac23', '#338ced', '#e76624']};
+const isDark = () => { const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(css('--surface')); return !!m && parseInt(m[1], 16) + parseInt(m[2], 16) + parseInt(m[3], 16) < 384; };
+const rgba = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${a})`;
+const ITEMS = (() => {
+  const out = [], open = (name, kind) => out.filter(a => a.type === 'act' && a.kind === kind && a.name === name && a.t1 == null && !a.discarded);
+  for (const e of EVENTS.slice().sort((a, b) => a.t_s - b.t_s)) {
+    if (e.kind === 'device') continue;
+    const L = e.label || '';
+    let m;
+    if (e.kind === 'marker' && e.source === 'operator') {
+      if ((m = /^start: (.+)$/s.exec(L))) { out.push({type: 'act', kind: 'activity', name: m[1], t0: e.t_s, t1: null, e0: e, e1: null}); continue; }
+      if ((m = /^(end|discarded): (.+) \(started at (\d+\.\d) s[,)]/s.exec(L))) {
+        const a = open(m[2], 'activity').find(a => a.t0.toFixed(1) === m[3]) || out.find(a => a.type === 'act' && a.name === m[2] && a.t0.toFixed(1) === m[3] && m[1] === 'discarded' && !a.discarded);
+        if (a) { if (m[1] === 'end') { a.t1 = e.t_s; a.e1 = e; } else a.discarded = true; continue; }
+      }
+      if ((m = /^cued session started: (.+)$/s.exec(L))) { out.push({type: 'act', kind: 'cued session', name: m[1], t0: e.t_s, t1: null, e0: e, e1: null}); continue; }
+      if ((m = /^cued session ([a-z ]+): (.+)$/s.exec(L))) {
+        const a = open(m[2], 'cued session').pop();
+        if (a) { a.t1 = e.t_s; a.e1 = e; a.status = m[1]; continue; }
+      }
+    }
+    out.push({type: 'pt', kind: e.kind, t0: e.t_s, e});
+  }
+  // a colour per activity name (a repeated activity keeps its colour), in order of first appearance
+  const names = [...new Set(out.filter(a => a.type === 'act' && !a.discarded).map(a => a.kind + '\u0000' + a.name))];
+  for (const a of out) if (a.type === 'act') { a.ci = names.indexOf(a.kind + '\u0000' + a.name); a.end = a.t1 ?? FULL[1]; }
+  return out;
+})();
+const ACTS = ITEMS.filter(a => a.type === 'act' && !a.discarded);
+// greedy rows: an activity goes on the first row that is free when it starts
+function actRows(list, lo, hi) {
+  const ends = [], row = new Map();
+  for (const a of list.slice().sort((a, b) => a.t0 - b.t0)) {
+    const x0 = Math.max(a.t0, lo), x1 = Math.min(a.end, hi);
+    let k = ends.findIndex(e => e <= x0); if (k < 0) { k = ends.length; ends.push(0); }
+    ends[k] = x1; row.set(a, k);
+  }
+  return row;
 }
-function eventAnnotations() {  // labels only for events inside the view, and only when they fit
-  const inView = EVENTS.filter(e => (e.kind === 'bp' || e.kind === 'marker') && e.t_s >= VIEW[0] && e.t_s <= VIEW[1]);
-  if (inView.length > 8) return [];  // more would overlap: hover / the Events table has them
-  return inView.map(e => ({x: e.t_s, y: 1, yref: 'paper', yanchor: 'bottom', showarrow: false, font: {size: 10, color: css('--text-2')},
-    text: e.kind === 'bp' ? `${e.sys_mmhg}/${e.dia_mmhg}` : esc((e.label || '').slice(0, 18))}));
+const ACT_ROWS = ACTS.length ? Math.max(...actRows(ACTS, -Infinity, Infinity).values()) + 1 : 0;
+const actHue = a => { const h = ACT_HUES[isDark() ? 'dark' : 'light']; return a.ci < 0 ? '#9c9c9c' : h[a.ci % h.length]; };  // discarded: grey
+const ptName = e => e.kind === 'bp' ? 'Cuff BP' : e.kind === 'spo2' ? 'Pulse-ox' : e.kind === 'cuff_start' ? 'Cuff inflation started' : (e.label || e.kind);
+
+function eventShapes() {
+  const sh = [];
+  for (const a of ACTS) {
+    const c = actHue(a);
+    sh.push({type: 'rect', x0: a.t0, x1: a.end, yref: 'paper', y0: 0, y1: 1, layer: 'below', fillcolor: rgba(c, isDark() ? 0.16 : 0.12), line: {width: 0}});
+    for (const x of a.t1 == null ? [a.t0] : [a.t0, a.t1])
+      sh.push({type: 'line', x0: x, x1: x, yref: 'paper', y0: 0, y1: 1, layer: 'below', line: {color: rgba(c, 0.75), width: 1}});
+  }
+  for (const e of EVENTS) {
+    if (e.kind === 'device' && !/BTN|OVF|ERR/.test(e.label || '')) continue;
+    if (e.kind !== 'device' && !ITEMS.some(a => a.type === 'pt' && a.e === e)) continue;  // an activity's start / end
+    sh.push({type: 'line', x0: e.t_s, x1: e.t_s, yref: 'paper', y0: 0, y1: 1, layer: 'below',
+             line: {color: e.kind === 'bp' ? css('--text-2') : css('--muted'), width: 1, dash: e.kind === 'bp' ? 'solid' : 'dot'}});
+  }
+  return sh;
+}
+function eventAnnotations() {
+  const out = [];
+  // activities: the name centred over the visible part of the band; overlapping ones go on further rows
+  const vis = ACTS.filter(a => a.end > VIEW[0] && a.t0 < VIEW[1]), rows = actRows(vis, VIEW[0], VIEW[1]);
+  for (const a of vis) {
+    const x0 = Math.max(a.t0, VIEW[0]), x1 = Math.min(a.end, VIEW[1]), k = rows.get(a);
+    const c = actHue(a), name = a.name.length > 32 ? a.name.slice(0, 31) + '…' : a.name;
+    out.push({x: (x0 + x1) / 2, y: 1, yref: 'paper', showarrow: false, yanchor: 'bottom', yshift: 3 + 21 * k,
+              text: esc(name) + (a.t1 == null ? ' …' : ''), font: {size: 11, color: css('--text')},
+              bgcolor: rgba(c, 0.28), bordercolor: c, borderwidth: 1, borderpad: 2, captureevents: true, name: 'act' + ACTS.indexOf(a),
+              hovertext: esc(`${a.name}: ${fmtT(a.t0)} – ${a.t1 == null ? 'not stopped' : fmtT(a.t1)} · click to fit it to the plots`)});
+  }
+  // single events: only inside the view, and only when they fit
+  const pts = ITEMS.filter(a => a.type === 'pt' && (a.kind === 'bp' || a.kind === 'marker') && a.t0 >= VIEW[0] && a.t0 <= VIEW[1]);
+  if (pts.length <= 8) for (const {e} of pts)
+    out.push({x: e.t_s, y: 1, yref: 'paper', xanchor: 'left', yanchor: ACT_ROWS ? 'top' : 'bottom', showarrow: false, font: {size: 10, color: css('--text-2')},
+              text: ' ' + (e.kind === 'bp' ? `${e.sys_mmhg}/${e.dia_mmhg}` : esc((e.label || '').slice(0, 18)))});
+  return out;
 }
 function message(div, text) {
   Plotly.purge(div); delete plots[div];
@@ -349,6 +460,10 @@ async function draw(div, traces, layout, opt) {
     });
     el.on('plotly_doubleclick', () => setView(FULL[0], FULL[1]));
     el.on('plotly_click', ev => { if (ev.points && ev.points.length) setCursor(+ev.points[0].x); });
+    el.on('plotly_clickannotation', ev => {  // an activity's name above the plot = its "Go to"
+      const m = /^act(\d+)$/.exec((ev.annotation && ev.annotation.name) || ''), a = m && ACTS[+m[1]];
+      if (a) goSpan(a.t0, a.end, false);
+    });
   }
 }
 function setView(t0, t1, from) {
@@ -363,7 +478,7 @@ function setView(t0, t1, from) {
   applying = true;
   const upd = Object.assign({'xaxis.range': [t0, t1]}, Object.fromEntries(Object.entries(timeTicks(t0, t1)).map(([k, v]) => ['xaxis.' + k, k === 'tickmode' ? v : [v]])));
   const ps = Object.keys(plots).map(d => Plotly.relayout(d, {'xaxis.range': [t0, t1], 'xaxis.tickvals': timeTicks(t0, t1).tickvals, 'xaxis.ticktext': timeTicks(t0, t1).ticktext,
-                                                           'annotations': plots[d].annot ? eventAnnotations() : (plots[d].layout.annotations || [])}).catch(() => {}));
+                                                           'annotations': (plots[d].layout.annotations || []).concat(eventAnnotations())}).catch(() => {}));
   Promise.all(ps).then(() => { applying = false; });
   clearTimeout(refetchTimer);
   refetchTimer = setTimeout(() => { for (const p of Object.values(plots)) if (p.refetch) p.refetch(); }, 220);
@@ -376,10 +491,16 @@ function setCursor(t, quiet) {
   }
   if (window.frameSeekTime) frameSeekTime(t);
 }
-function goTo(t) {  // from the events table / the jump list: show 60 s around t
-  const span = Math.min(Math.max(VIEW[1] - VIEW[0], 10), 60);
-  setView(t - span / 2, t + span / 2); setCursor(t);
-  $('sec-signal').scrollIntoView({behavior: 'smooth'});
+function goTo(t) {  // a moment (an event, an activity's start or end, a cue step): 1 min around it
+  setView(t - 30, t + 30); setCursor(t); showPlots();
+}
+function goSpan(a, b, scroll = true) {  // an activity: it fills the middle 80 % of the plots
+  const pad = Math.max(b - a, 1) * 0.125;
+  setView(a - pad, b + pad); setCursor(a); if (scroll) showPlots();
+}
+function showPlots() {  // scroll to the pulse plot only if it is out of sight
+  const r = $('sec-signal').getBoundingClientRect();
+  if (r.top > innerHeight * 0.7 || r.bottom < 0) $('sec-signal').scrollIntoView({behavior: 'smooth'});
 }
 document.querySelectorAll('#v-zoom button').forEach(b => b.onclick = () => {
   if (b.dataset.z === 'all') return setView(FULL[0], FULL[1]);
@@ -389,9 +510,34 @@ document.querySelectorAll('#v-zoom button').forEach(b => b.onclick = () => {
 });
 const shift = dir => { const span = VIEW[1] - VIEW[0]; const a = Math.min(Math.max(FULL[0], VIEW[0] + dir * span * 0.8), Math.max(FULL[0], FULL[1] - span)); setView(a, a + span); };
 $('v-prev').onclick = () => shift(-1); $('v-next').onclick = () => shift(1);
-$('v-jump').innerHTML += EVENTS.filter(e => e.kind !== 'device').map(e =>
-  `<option value="${e.t_s}">${fmtT(e.t_s)} · ${esc(e.kind === 'bp' ? `cuff ${e.sys_mmhg}/${e.dia_mmhg}` : e.kind === 'spo2' ? `SpO2 ${e.spo2_pct}` : (e.label || e.kind))}</option>`).join('');
-$('v-jump').onchange = e => { if (e.target.value) goTo(+e.target.value); e.target.value = ''; };
+// the events table (under the view bar)
+(function renderEventTable() {
+  const when = t => `${fmtT(t)}<small>${wallT(t)}</small>`;
+  const rows = ITEMS.map(a => {
+    if (a.type === 'act') {
+      const c = actHue(a), stopped = a.t1 != null;
+      const note = a.discarded ? 'discarded by the operator' : !stopped ? 'not stopped before the recording ended' : a.status ? a.status : '';
+      return `<tr class="${a.discarded ? 'discarded' : ''}"><td class="name"><span class="sw" style="background:${rgba(c, 0.35)}; border-color:${c}"></span>${esc(a.name)}</td>
+        <td>${esc(a.kind)}</td><td class="when">${when(a.t0)}</td><td class="when">${stopped ? when(a.t1) : '–'}</td>
+        <td class="num">${stopped ? fmtT(a.t1 - a.t0) : a.discarded ? '' : fmtT(a.end - a.t0) + '+'}</td><td class="note">${esc(note)}</td><td>${esc(a.e0.source || '')}</td>
+        <td><span class="go"><button data-span="${a.t0},${a.end}" title="Fit the whole activity to the plots">Go to</button>
+          <button data-t="${a.t0}" title="1 minute around the start">Start</button>${stopped ? `<button data-t="${a.t1}" title="1 minute around the end">End</button>` : ''}</span></td></tr>`;
+    }
+    const e = a.e, det = e.kind === 'bp' ? `${e.sys_mmhg}/${e.dia_mmhg} mmHg${e.hr_bpm != null ? ` · ${e.hr_bpm} bpm` : ''}`
+      : e.kind === 'spo2' ? `SpO2 ${e.spo2_pct} %${e.hr_bpm != null ? ` · ${e.hr_bpm} bpm` : ''}` : '';
+    return `<tr><td class="name"><span class="sw pt"></span>${esc(ptName(e))}</td><td>${esc({bp: 'cuff BP', spo2: 'pulse-ox', cuff_start: 'cuff', marker: 'marker', camera: 'camera'}[e.kind] || e.kind)}</td>
+      <td class="when">${when(e.t_s)}</td><td></td><td></td><td>${esc(det)}</td><td>${esc(e.source || '')}</td>
+      <td><span class="go"><button data-t="${e.t_s}" title="1 minute around this moment">Go to</button></span></td></tr>`;
+  });
+  $('ev-rows').innerHTML = rows.join('') || '<tr><td colspan="8" class="note">No events were logged in this recording.</td></tr>';
+  const nA = ACTS.length, nP = ITEMS.filter(a => a.type === 'pt').length;
+  $('evs-sum').textContent = `${nA} ${nA === 1 ? 'activity' : 'activities'} · ${nP} single ${nP === 1 ? 'event' : 'events'}`;
+  $('ev-rows').addEventListener('click', ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    if (b.dataset.span) { const [a, z] = b.dataset.span.split(',').map(Number); goSpan(a, z); } else goTo(+b.dataset.t);
+  });
+  document.querySelectorAll('td.clk').forEach(td => td.textContent = wallT(+td.dataset.t));
+})();
 // break a line where consecutive points are further apart than maxGap (no data there: don't bridge it)
 function gapped(x, y, maxGap) { const X = [], Y = []; for (let i = 0; i < x.length; i++) { if (i && x[i] - x[i - 1] > maxGap) { X.push((x[i] + x[i - 1]) / 2); Y.push(null); } X.push(x[i]); Y.push(y[i]); } return [X, Y]; }
 // y-range that ignores a few wild values (one spike must not flatten the whole trace)
@@ -433,8 +579,8 @@ async function drawSignal() {
     traces.push({x: pick(d.beats.t, false), y: pick(d.beats.y, false), type: 'scattergl', mode: 'markers', name: 'rejected beat',
                  marker: {size: 8, color: 'rgba(0,0,0,0)', line: {color: css('--bad'), width: 1.5}}, text: pick(d.beats.reason || [], false), hovertemplate: 'rejected: %{text}<extra></extra>'});
   }
-  const shapes = eventShapes().concat(d.bad_windows.map(([x0, x1]) => ({type: 'rect', x0, x1, yref: 'paper', y0: 0, y1: 1, fillcolor: css('--bad-bg'), line: {width: 0}, layer: 'below'})));
-  await draw('sig', traces, {shapes, annotations: eventAnnotations(), yaxis: yax(d.unit, sigSource === 'filtered' && robustRange(d.y) ? {range: robustRange(d.y, 0.01, 0.99, 0.6)} : {}), showlegend: !!d.beats}, {refetch: drawSignal, annot: true});
+  const shapes = eventShapes();  // (the window check's rejections are in the Signal quality section, not shaded here)
+  await draw('sig', traces, {shapes, yaxis: yax(d.unit, sigSource === 'filtered' && robustRange(d.y) ? {range: robustRange(d.y, 0.01, 0.99, 0.6)} : {}), showlegend: !!d.beats}, {refetch: drawSignal});
   const span = VIEW[1] - VIEW[0], per = d.n_in_range / (d.t.length || 1);
   $('sig-res').innerHTML = d.decimated
     ? `Summarised: each point stands for about ${Math.round(per)} samples (highs and lows are kept). <b>Zoom in to ${fmtSpan(Math.max(1, span / per / 1.5))} or less to see every sample.</b>`
@@ -697,7 +843,6 @@ async function loadCues() {
   }).join('') + `<div class="note">Download <a href="/api/sessions/${encodeURIComponent(SID)}/cues?format=csv">every cue as a table (CSV)</a> or
     <a href="/api/sessions/${encodeURIComponent(SID)}/cues" target="_blank">everything (JSON)</a>. Times are on the recording's clock, the same clock as the camera frames.</div>`;
   $('cue-section').hidden = false; toc();
-  $('v-jump').insertAdjacentHTML('beforeend', cueSteps().map(s => `<option value="${s.t_start}">${fmtT(s.t_start)} · step: ${esc(s.title || s.step_id)}</option>`).join(''));
   if (eye) drawEyeTrace();
 }
 
