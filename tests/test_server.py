@@ -136,8 +136,7 @@ def test_operator_trial_records_user(server):
     s, app = server
     Catalog(s.db_path, s.data_root).upsert_subject({"subject_id": "S001"})
     olga = login(app, "olga")
-    r = olga.post("/trial/start", data={"devices": ["sim"], "subject_id": "S001", "protocol": "rest", "trial": "1",
-                                        "posture": "sitting"}, headers=ORIGIN, follow_redirects=False)
+    r = olga.post("/trial/start", data={"devices": ["sim"], "subject_id": "S001", "title": "rest", "trial": "1"}, headers=ORIGIN, follow_redirects=False)
     assert r.status_code == 303, r.text
     tid = r.headers["location"].rsplit("/", 1)[1]
     time.sleep(1.0)

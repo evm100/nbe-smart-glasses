@@ -90,6 +90,9 @@ form.stack { display: grid; gap: 12px; }
 .field { display: grid; grid-template-columns: 210px 1fr; gap: 10px; align-items: center; }
 .field label { color: var(--text-2); }
 .field input[type=text], .field input[type=number], .field select { width: 100%; max-width: 320px; }
+.field textarea { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border);
+  border-radius: 6px; padding: 7px 9px; width: 100%; max-width: 560px; resize: vertical; }
+.field label:has(+ textarea) { align-self: start; padding-top: 7px; }
 fieldset { border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin: 0; }
 legend { color: var(--text-2); padding: 0 6px; }
 .devices label { display: flex; gap: 10px; align-items: center; padding: 6px 0; }

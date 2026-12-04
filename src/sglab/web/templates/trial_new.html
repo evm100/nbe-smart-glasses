@@ -43,10 +43,19 @@
         <input type="checkbox" name="{{ f.name }}" id="f-{{ f.name }}" {% if f.value %}checked{% endif %}>
       {% elif f.type in ('int', 'float') %}
         <input type="number" step="{{ '1' if f.type == 'int' else 'any' }}" name="{{ f.name }}" id="f-{{ f.name }}" value="{{ f.value if f.value is not none else '' }}">
+      {% elif f.multiline %}
+        <textarea name="{{ f.name }}" id="f-{{ f.name }}" rows="4"{% if f.max_len %} maxlength="{{ f.max_len }}"{% endif %}
+          {% if f.required is not defined or f.required %}required{% endif %}>{{ f.value if f.value is not none else '' }}</textarea>
       {% else %}
-        <input type="text" name="{{ f.name }}" id="f-{{ f.name }}" value="{{ f.value if f.value is not none else '' }}">
+        <input type="text" name="{{ f.name }}" id="f-{{ f.name }}" value="{{ f.value if f.value is not none else '' }}"
+          {% if f.max_len %}maxlength="{{ f.max_len }}"{% endif %}
+          {% if f.name == 'title' %}placeholder="short, e.g. walk + stairs" autocomplete="off"{% endif %}
+          {% if f.required is not defined or f.required %}required{% endif %}>
       {% endif %}
     </div>
+    {% if f.name == 'title' %}
+    <div class="field"><span></span><span class="note">Saved as <code id="sid-preview"></code></span></div>
+    {% endif %}
     {% if f.type == 'subject' %}
     <fieldset id="new-subject" style="display:none">
       <legend>New subject (de-identified – no names)</legend>
@@ -70,18 +79,29 @@
 
 <script>
 const subj = document.getElementById('f-subject_id');
-const proto = document.getElementById('f-protocol');
 const trial = document.getElementById('f-trial');
+const title = document.getElementById('f-title');
 const box = document.getElementById('new-subject');
 function toggleNew() { if (subj && box) box.style.display = subj.value === '__new__' ? '' : 'none'; }
+const subjectId = () => subj && subj.value === '__new__' ? document.querySelector('[name=new_subject_id]').value : (subj ? subj.value : '');
 async function nextTrial() {
-  if (!trial || !subj || !proto) return;
-  const s = subj.value === '__new__' ? document.querySelector('[name=new_subject_id]').value : subj.value;
-  const r = await fetch(`/api/next_trial?subject=${encodeURIComponent(s)}&protocol=${encodeURIComponent(proto.value)}`);
+  if (!trial || !subj) return;
+  const r = await fetch(`/api/next_trial?subject=${encodeURIComponent(subjectId())}`);
   if (r.ok) trial.value = (await r.json()).trial;
+  preview();
+}
+// the session id the recording will get (sglab.recorder.make_session_id; the date is the start day)
+const safe = s => s.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+function preview() {
+  const el = document.getElementById('sid-preview');
+  if (!el) return;
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  const t = trial && /^[0-9]+$/.test(trial.value) ? `_T${p(+trial.value)}` : '';
+  const name = title ? safe(title.value).slice(0, 32).replace(/-+$/, '') : '';
+  el.textContent = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${safe(subjectId()) || 'UNK'}${t}` + (name ? `_${name}` : '');
 }
 subj && subj.addEventListener('change', () => { toggleNew(); nextTrial(); });
-proto && proto.addEventListener('change', nextTrial);
-toggleNew();
+for (const el of [title, trial, document.querySelector('[name=new_subject_id]')]) el && el.addEventListener('input', preview);
+toggleNew(); preview();
 </script>
 {% endblock %}

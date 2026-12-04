@@ -78,8 +78,8 @@ def session_rows(settings, catalog, s: dict, cfg: Layer3Config) -> tuple[pd.Data
     ref = next((st["stream"] for st in streams if st.get("role") == pa.ref_role), None)
     meta = doc.get("metadata") or {}
     subj = (catalog.subject(s["subject_id"]) if s.get("subject_id") else None) or {}
-    keys = {"session_id": sid, "subject": subject_code(s.get("subject_id")), "protocol": s.get("protocol"),
-            "trial": s.get("trial"), "posture": meta.get("posture"), "quality": s.get("quality"),
+    keys = {"session_id": sid, "subject": subject_code(s.get("subject_id")), "title": s.get("title"),
+            "protocol": s.get("protocol"), "trial": s.get("trial"), "posture": meta.get("posture"), "quality": s.get("quality"),
             "started_at": s.get("started_at"), **{c: subj.get(c) for c in SUBJECT_COLS}}
 
     parts, tpls = [], []

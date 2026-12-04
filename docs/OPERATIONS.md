@@ -17,13 +17,13 @@ or set `SGLAB_ROOT=/path/to/smart-glasses`).
 | `  --process` | Run Layers 1–2 right after saving |
 | `sglab subjects` | List subjects with session counts |
 | `sglab subject add [--id S005]` | Create a subject interactively |
-| `sglab list [--subject S001] [--protocol rest] [--all]` | List sessions (`--all` includes discarded) |
+| `sglab list [--subject S001] [--title walk] [--all]` | List sessions (`--all` includes discarded) |
 | `sglab show <id-or-part>` | Metadata, streams, events and processing runs of one session |
 | `sglab process <id…>` / `--all` | Run Layers 1–2; skips streams already processed with the same code+config |
 | `  --force` / `--no-plot` | Re-run anyway / skip PNG figures |
 | `sglab dataset build [--name bp] [--sessions T05 …] [--config my.json]` | Layer 3: every cuff/pulse-ox reading × every processed stream → `data/datasets/<name>/` (see `docs/pipeline/PIPELINE.md`) |
 | `sglab dataset list` | Datasets built so far, with readings / valid rows per site |
-| `sglab import file.csv --subject S001 --protocol rest [--role finger] [--channel ir=IR] [--time-col ms --time-unit ms]` | Bring an existing CSV into the catalog |
+| `sglab import file.csv --subject S001 --title rest [--role finger] [--channel ir=IR] [--time-col ms --time-unit ms]` | Bring an existing CSV into the catalog |
 | `sglab reindex` | Rebuild the catalog from `data/raw/*/session.json` |
 | `sglab recover` | Finish recordings interrupted by a crash/closed terminal (status `incomplete`) |
 | `sglab serve` | Web UI on this computer only: http://127.0.0.1:8000 |
@@ -51,7 +51,7 @@ or set `SGLAB_ROOT=/path/to/smart-glasses`).
 | **New trial** `/trial/new` | operator | Tick devices (nodes: online / offline / in use by …; local: port found / simulated), pick or create a subject, fill the session fields (last answers remembered per user, trial auto-numbered), **Start recording** |
 | **Trial** `/trials/<id>` | operator | while recording: clock, per-stream rate / samples / dropped / bad lines, live waveforms, eye camera with per-minute blink / gaze-shift bars, *Other sensors* tiles (any auxiliary stream the board declares), cuff / pulse-ox / marker buttons, event log, **Stop**; after Stop: after-recording questions, *Process now*, **Save session** |
 | **Devices** `/devices` | viewer | live table of nodes + local devices: state, trial / owner, RSSI, last seen, firmware |
-| **Sessions** `/` | viewer | all recordings, filter by subject / protocol / *recorded by me*, include discarded |
+| **Sessions** `/` | viewer | all recordings, filter by subject / title text / *recorded by me*, include discarded |
 | **Session** `/sessions/<id>` | viewer | summary tiles; every plot on one shared time axis (drag to zoom: data is re-loaded at full resolution for the visible range, `#t=a,b` in the address is the shareable range); pulse signal with beat markers, heart rate, BP model vs cuff, eye (per-minute blinks, blink duration, gaze shifts, gaze-shift speed; closure / gaze / motion traces; recorded-frame viewer), other sensors, signal quality with the reasons for rejection, features, events, notes (board posts about the session); Process (operator), Force re-process (admin) |
 | **Platform** `/platform` | viewer | what is measured and what it is turned into, with honest statuses, drawn from `config/sensors.toml`; how to add a sensor |
 | **Board** `/board` | viewer (post: operator) | lab log-board: notes, questions, requests, problems, updates, announcements; replies, pin, mark done; posts can link a session or device |

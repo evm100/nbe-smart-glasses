@@ -75,7 +75,7 @@ def lab(tmp_path):
 
 def _record(s, devices, seconds, sim=None, events=()):
     rec = Recording(s, [s.device(d) for d in devices], sim_kw=sim or {})
-    warnings = rec.start({"subject_id": "S001", "protocol": "rest"})
+    warnings = rec.start({"subject_id": "S001", "title": "rest"})
     assert not warnings
     t0 = time.monotonic()
     for t, kind, kw in events:
@@ -89,8 +89,8 @@ def _record(s, devices, seconds, sim=None, events=()):
 def test_record_two_devices_and_catalog(lab):
     s, cat = lab
     rec = _record(s, ["sim", "sim_glasses"], 4.0, events=[(1.0, "bp", {"sys_mmhg": 120, "dia_mmhg": 80})])
-    dest, doc = rec.finalize({"subject_id": "S001", "protocol": "rest", "trial": 1, "quality": "good", "keep": True})
-    assert dest.name.endswith("_S001_rest_T01") and dest.parent == s.raw_dir
+    dest, doc = rec.finalize({"subject_id": "S001", "title": "rest", "trial": 1, "quality": "good", "keep": True})
+    assert dest.name.endswith("_S001_T01_rest") and dest.parent == s.raw_dir
     assert not any(s.incoming_dir.iterdir())
     files = {p.name for p in dest.iterdir()}
     assert {"session.json", "events.csv", "finger_SIMF01.csv", "glasses_SIMG01.csv",
@@ -103,11 +103,67 @@ def test_record_two_devices_and_catalog(lab):
     x = cat.session(sid)
     assert len(x["streams"]) == 2
     assert [e["kind"] for e in x["events"] if e["kind"] == "bp"] == ["bp"]
-    assert cat.next_trial("S001", "rest") == 2
+    assert cat.next_trial("S001") == 2
     # reindex from files alone gives the same catalog
     s.db_path.unlink()
     cat2 = Catalog(s.db_path, s.data_root)
     assert cat2.reindex() == 1 and cat2.session(sid)["streams"][1]["n_samples"] > 250
+
+
+def test_session_id_is_date_subject_trial_title():
+    from datetime import datetime, timezone
+
+    from sglab.recorder import make_session_id
+    t = datetime(2026, 12, 4, 15, 30, tzinfo=timezone.utc)
+    day = t.astimezone().strftime("%Y%m%d")
+    assert make_session_id(t, {"subject_id": "S004", "trial": 3, "title": "Walk + stairs"}) == f"{day}_S004_T03_Walk-stairs"
+    assert make_session_id(t, {"subject_id": "S004", "trial": 3}) == f"{day}_S004_T03"
+    long = make_session_id(t, {"subject_id": "S004", "trial": 1, "title": "x" * 31 + " yz" + "q" * 20})
+    assert long == f"{day}_S004_T01_" + "x" * 31  # capped, no dangling separator
+
+
+def test_catalog_titles_and_old_schema(lab, tmp_path):
+    import sqlite3
+    s, cat = lab
+    for i, (meta) in enumerate([{"subject_id": "S001", "title": "Walk and stairs", "trial": 1},
+                                {"subject_id": "S001", "protocol": "rest", "trial": 4}]):
+        f = s.raw_dir / f"sess{i}"
+        f.mkdir(parents=True)
+        (f / "session.json").write_text(json.dumps({"session_id": f.name, "metadata": meta, "started_at": f"2026-12-0{i + 1}"}))
+        cat.upsert_session(f)
+    assert cat.next_trial("S001") == 5  # per subject, whatever the title/protocol
+    assert [r["session_id"] for r in cat.sessions(title="stairs")] == ["sess0"]
+    assert [r["session_id"] for r in cat.sessions(title="res")] == ["sess1"]  # old sessions: their protocol
+    assert cat.sessions(title="%") == []
+    # a catalog from before titles gets the column
+    db = tmp_path / "old.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE sessions (session_id TEXT PRIMARY KEY, subject_id TEXT, protocol TEXT, trial INTEGER, "
+                "started_at TEXT, duration_s REAL, status TEXT, quality TEXT, operator TEXT, notes TEXT, path TEXT, "
+                "extra TEXT, indexed_at TEXT)")
+    con.commit(); con.close()
+    old = Catalog(db, s.data_root)
+    old.upsert_session(s.raw_dir / "sess0")
+    assert old.sessions()[0]["title"] == "Walk and stairs"
+
+
+def test_trial_form_title_rules(lab):
+    from fastapi.testclient import TestClient
+    from sglab.web.app import create_app
+
+    s, cat = lab
+    cat.upsert_subject({"subject_id": "S001"})
+    c = TestClient(create_app(s))
+    page = c.get("/trial/new").text
+    assert 'name="title"' in page and 'maxlength="32"' in page and "<textarea" in page
+    assert 'name="protocol"' not in page and 'name="posture"' not in page and 'name="room_temp_c"' not in page
+    assert 'name="operator"' not in page  # the operator is the account that starts the trial
+    base = {"devices": ["sim"], "subject_id": "S001", "trial": "1", "operator": "EV"}
+    r = c.post("/trial/start", data=base)
+    assert r.status_code == 400 and "Title is required" in r.text
+    r = c.post("/trial/start", data={**base, "title": "x" * 33})
+    assert r.status_code == 400 and "at most 32 characters" in r.text
+    assert c.get("/api/trials").json() == []
 
 
 def test_rename_malformed_subject(lab):
@@ -115,7 +171,7 @@ def test_rename_malformed_subject(lab):
     folder = s.raw_dir / "20261013_221650_S002---Victor_rest_T01"
     folder.mkdir(parents=True)
     (folder / "session.json").write_text(json.dumps({
-        "session_id": folder.name, "metadata": {"subject_id": "S002 - Victor", "protocol": "rest", "trial": 1},
+        "session_id": folder.name, "metadata": {"subject_id": "S002 - Victor", "title": "rest", "trial": 1},
         "subject": {"subject_id": "S002 - Victor", "sex": "M"}, "streams": []}))
     sid = cat.upsert_session(folder)
     cat.upsert_subject({"subject_id": "S002 sam"})
@@ -143,7 +199,7 @@ def test_delete_subject_with_discarded_sessions(lab):
         folder.mkdir(parents=True)
         (folder / "session.json").write_text(json.dumps({
             "session_id": name, "status": status, "streams": [],
-            "metadata": {"subject_id": subj, "protocol": "rest", "trial": 1}, "subject": {"subject_id": subj}}))
+            "metadata": {"subject_id": subj, "title": "rest", "trial": 1}, "subject": {"subject_id": subj}}))
         return cat.upsert_session(folder)
     gone = session("20261016_230237_S002-sam_rest_T01", "S002 sam", "discard")
     (s.data_root / "processed" / gone / "finger").mkdir(parents=True)
@@ -203,7 +259,7 @@ def test_process_and_web_api(lab):
     s, cat = lab
     rec = _record(s, ["sim"], 35.0, events=[(4, "cuff_start", {"label": "cuff inflation started"}),
                                             (20, "bp", {"sys_mmhg": 121, "dia_mmhg": 79, "hr_bpm": 72})])
-    dest, _ = rec.finalize({"subject_id": "S001", "protocol": "rest", "trial": 1, "keep": True})
+    dest, _ = rec.finalize({"subject_id": "S001", "title": "rest", "trial": 1, "keep": True})
     sid = cat.upsert_session(dest)
     res = process_session(s, cat, sid, log=lambda *_: None)
     assert res[0]["status"] == "ok"
@@ -274,13 +330,13 @@ def test_web_trial_lifecycle(lab):
     assert devs["sim"]["available"] and devs["sim"]["kind"] == "sim"
 
     # validation errors re-render the form instead of starting
-    r = c.post("/trial/start", data={"devices": ["sim"], "subject_id": "S404", "protocol": "rest",
-                                     "trial": "1", "posture": "sitting", "operator": "EV"})
+    r = c.post("/trial/start", data={"devices": ["sim"], "subject_id": "S404", "title": "rest",
+                                     "trial": "1", "operator": "EV"})
     assert r.status_code == 400 and "unknown subject" in r.text and c.get("/api/trials").json() == []
 
     r = c.post("/trial/start", data={"devices": ["sim", "sim_glasses"], "subject_id": "__new__",
                                      "new_subject_id": "S077", "subj_sex": "F", "subj_age_years": "30",
-                                     "protocol": "cold_pressor", "trial": "1", "posture": "sitting",
+                                     "title": "cold pressor", "trial": "1",
                                      "operator": "EV"}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/trials/")
     tid = r.headers["location"].rsplit("/", 1)[1]
@@ -289,8 +345,7 @@ def test_web_trial_lifecycle(lab):
     # the devices are now busy: a second trial can't take them, but the form still loads
     busy = {d["key"]: d for d in c.get("/api/devices").json()["devices"]}
     assert busy["sim"]["busy"]["trial"] == tid and not busy["sim"]["available"]
-    r2 = c.post("/trial/start", data={"devices": ["sim"], "subject_id": "S077", "protocol": "rest", "trial": "2",
-                                      "posture": "sitting", "operator": "EV"})
+    r2 = c.post("/trial/start", data={"devices": ["sim"], "subject_id": "S077", "title": "rest", "trial": "2", "operator": "EV"})
     assert r2.status_code == 400 and "already in use" in r2.text
     assert "Recording" in c.get("/").text  # banner on every page
 
@@ -341,7 +396,7 @@ def test_two_trials_at_once(lab):
     cat.upsert_subject({"subject_id": "S001"})
     cat.upsert_subject({"subject_id": "S002"})
     c = TestClient(create_app(s))
-    base = {"protocol": "rest", "trial": "1", "posture": "sitting", "operator": "EV"}
+    base = {"title": "rest", "trial": "1", "operator": "EV"}
     tids = []
     for dev, subj in (("sim", "S001"), ("sim_glasses", "S002")):
         r = c.post("/trial/start", data={**base, "devices": [dev], "subject_id": subj}, follow_redirects=False)

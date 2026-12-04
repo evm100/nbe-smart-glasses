@@ -89,8 +89,7 @@ def test_trial_insights_live_bp_and_session_prediction(tmp_path):
     assert any(r["key"] == f"{m['name']}/{m['run_id']}" for r in c.get("/api/bp-models").json()["runs"])
 
     r = c.post("/trial/start", data={"devices": ["sim", "sim_glasses"], "subject_id": "__new__",
-                                     "new_subject_id": "S050", "protocol": "rest", "trial": "1",
-                                     "posture": "sitting", "operator": "EV"}, follow_redirects=False)
+                                     "new_subject_id": "S050", "title": "rest", "trial": "1", "operator": "EV"}, follow_redirects=False)
     tid = r.headers["location"].rsplit("/", 1)[1]
     api = f"/api/trials/{tid}"
     assert c.post(api + "/event", json={"kind": "cuff_start"}).status_code == 200

@@ -60,7 +60,7 @@ def ask_fields(fields: list[dict], phase: str, catalog, state: dict, preset: dic
         if f.get("remember") and name in last:
             default = last[name]
         if default == "auto" and name == "trial":
-            default = catalog.next_trial(ctx.get("subject_id", ""), ctx.get("protocol", ""))
+            default = catalog.next_trial(ctx.get("subject_id", ""))
         if f.get("type") == "bool" and isinstance(default, bool):
             default = "y" if default else "n"
         choices = f.get("choices") if f.get("type") == "choice" else None
@@ -87,6 +87,11 @@ def ask_fields(fields: list[dict], phase: str, catalog, state: dict, preset: dic
                 if non_interactive:
                     raise ValueError(f"required field {name!r} has no default; pass --meta {name}=...")
                 print(f"  ! {name} is required")
+                continue
+            if f.get("max_len") and isinstance(val, str) and len(val) > f["max_len"]:
+                if non_interactive:
+                    raise ValueError(f"field {name!r}: at most {f['max_len']} characters")
+                print(f"  ! {name}: at most {f['max_len']} characters")
                 continue
             break
         out[name] = val

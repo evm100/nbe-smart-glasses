@@ -91,7 +91,7 @@ def test_sim_camera_trial_tracks_the_eye(tmp_path):
     cat = Catalog(s.db_path, s.data_root)
     c = TestClient(create_app(s))
     r = c.post("/trial/start", data={"devices": ["sim_cam"], "subject_id": "__new__", "new_subject_id": "S060",
-                                     "protocol": "rest", "trial": "1", "posture": "sitting", "operator": "EV"},
+                                     "title": "rest", "trial": "1", "operator": "EV"},
                follow_redirects=False)
     tid = r.headers["location"].rsplit("/", 1)[1]
     api = f"/api/trials/{tid}"
@@ -146,7 +146,7 @@ def test_operator_camera_settings(tmp_path):
     (tmp_path / "config" / "server.toml").unlink(missing_ok=True)
     c = TestClient(create_app(load_settings(tmp_path)))
     r = c.post("/trial/start", data={"devices": ["sim_cam"], "subject_id": "__new__", "new_subject_id": "S061",
-                                     "protocol": "rest", "trial": "1", "posture": "sitting", "operator": "EV"},
+                                     "title": "rest", "trial": "1", "operator": "EV"},
                follow_redirects=False)
     api = "/api/trials/" + r.headers["location"].rsplit("/", 1)[1]
 

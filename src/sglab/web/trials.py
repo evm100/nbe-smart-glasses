@@ -26,8 +26,8 @@ def _devices(ctx) -> list[dict]:
 
 
 def _skip_fields(ctx) -> set[str]:
-    """With real user accounts the operator is the logged-in user, not a typed field."""
-    return {"operator"} if ctx.auth else set()
+    """The operator is the account that starts the trial ("local" without user accounts), not a typed field."""
+    return {"operator"}
 
 
 def before_fields(ctx, user: dict, form: dict | None = None) -> list[dict]:
@@ -54,7 +54,7 @@ def before_fields(ctx, user: dict, form: dict | None = None) -> list[dict]:
             if form and f["name"] in form:
                 f["value"] = form[f["name"]]
             elif f["name"] == "trial" and f["value"] == "auto":
-                f["value"] = c.next_trial(vals.get("subject_id") or "", vals.get("protocol") or "")
+                f["value"] = c.next_trial(vals.get("subject_id") or "")
         return out
     finally:
         c.close()
@@ -143,13 +143,12 @@ async def trial_start(request: Request, user=operator):
                 except ValueError:
                     raise TrialError(f"{f['prompt'].strip()}: expected a number") from None
         pre = form_to_meta(ctx.settings.fields, "before", form, skip=_skip_fields(ctx))
-        if ctx.auth:
-            pre["operator"] = user["username"]
+        pre["operator"] = user["username"]
         trial = ctx.manager.start(devices, pre, new_subject, owner=user["username"])
     except TrialError as e:
         return _new_form(request, ctx, user, error=str(e), form=form, chosen=devices)
     ctx.audit(request, "trial.start", trial.id, {"devices": devices, "subject": pre.get("subject_id"),
-                                                 "protocol": pre.get("protocol")})
+                                                 "title": pre.get("title")})
     return RedirectResponse(f"/trials/{trial.id}", status_code=303)
 
 
@@ -479,9 +478,9 @@ def api_trial_stop(request: Request, tid: str, user=operator):
 
 
 @router.get("/api/next_trial")
-def api_next_trial(request: Request, subject: str = "", protocol: str = "", user=operator):
+def api_next_trial(request: Request, subject: str = "", user=operator):
     c = C(request).cat()
     try:
-        return {"trial": c.next_trial(subject, protocol)}
+        return {"trial": c.next_trial(subject)}
     finally:
         c.close()

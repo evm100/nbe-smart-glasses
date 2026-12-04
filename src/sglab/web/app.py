@@ -295,20 +295,20 @@ def create_app(settings: Settings | None = None, token: str | None = None, hub=N
         return {"ok": True, "mqtt": ctx.mqtt_state()}
 
     @app.get("/", response_class=HTMLResponse)
-    def index(request: Request, subject: str | None = None, protocol: str | None = None, all: bool = False,
+    def index(request: Request, subject: str | None = None, title: str | None = None, all: bool = False,
               mine: bool = False, queued: int | None = None, user=viewer):
+        title = (title or "").strip()
         c = ctx.cat()
         try:
-            rows = c.sessions(subject or None, protocol or None, include_discarded=all)
+            rows = c.sessions(subject or None, include_discarded=all, title=title or None)
             subjects = [r["subject_id"] for r in c.subjects()]
-            protocols = sorted({r["protocol"] for r in c.sessions(include_discarded=True) if r["protocol"]})
         finally:
             c.close()
         if mine:
             rows = [r for r in rows if r.get("operator") == user["username"]]
         return ctx.render(request, "index.html", {
-            "rows": rows, "subjects": subjects, "protocols": protocols,
-            "f_subject": subject or "", "f_protocol": protocol or "", "f_all": all, "f_mine": mine,
+            "rows": rows, "subjects": subjects,
+            "f_subject": subject or "", "f_title": title, "f_all": all, "f_mine": mine,
             "queued": queued, "remote": ctx.jobs is not None, "counts": ctx.processing_counts(),
             "cancelled": request.query_params.get("cancelled")})
 
@@ -316,17 +316,17 @@ def create_app(settings: Settings | None = None, token: str | None = None, hub=N
     async def process_all(request: Request, user=Depends(sec.require("operator"))):
         """Process (new/changed streams only) every non-discarded session matching the list's filters."""
         f = await request.form()
-        subject, protocol = f.get("subject", ""), f.get("protocol", "")
+        subject, title = f.get("subject", ""), (f.get("title") or "").strip()
         c = ctx.cat()
         try:
-            sids = [r["session_id"] for r in c.sessions(subject or None, protocol or None)
+            sids = [r["session_id"] for r in c.sessions(subject or None, title=title or None)
                     if r["status"] != "recording"]
         finally:
             c.close()
         ctx.start_processing_many(sids)
-        ctx.audit(request, "session.process_all", "", {"subject": subject, "protocol": protocol, "n": len(sids)})
+        ctx.audit(request, "session.process_all", "", {"subject": subject, "title": title, "n": len(sids)})
         q = urllib.parse.urlencode({k: v for k, v in
-                                    {"subject": subject, "protocol": protocol, "queued": len(sids)}.items() if v != ""})
+                                    {"subject": subject, "title": title, "queued": len(sids)}.items() if v != ""})
         return RedirectResponse(f"/?{q}", status_code=303)
 
     @app.post("/sessions/cancel-processing")
@@ -393,10 +393,11 @@ def create_app(settings: Settings | None = None, token: str | None = None, hub=N
         return {**user, "via": request.state.auth_via}
 
     @app.get("/api/sessions")
-    def api_sessions(subject: str | None = None, protocol: str | None = None, all: bool = False, user=viewer):
+    def api_sessions(subject: str | None = None, protocol: str | None = None, title: str | None = None,
+                     all: bool = False, user=viewer):
         c = ctx.cat()
         try:
-            return c.sessions(subject, protocol, include_discarded=all)
+            return c.sessions(subject, protocol, include_discarded=all, title=title or None)
         finally:
             c.close()
 

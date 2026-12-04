@@ -2,7 +2,7 @@
 {% block title %}Finish trial · NBE lab{% endblock %}
 {% block content %}
 <h1>Finish &amp; save</h1>
-<div class="sub">{{ t.metadata.subject_id }} · {{ t.metadata.protocol }} · trial {{ t.metadata.trial }} · started by {{ t.owner }} · <code>{{ t.folder }}</code></div>
+<div class="sub">{{ t.metadata.subject_id }} · {{ t.metadata.title }} · trial {{ t.metadata.trial }} · started by {{ t.owner }} · <code>{{ t.folder }}</code></div>
 {% if error %}<div class="error">{{ error }}</div>{% endif %}
 
 <div class="card scroll">

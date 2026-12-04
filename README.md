@@ -80,12 +80,14 @@ During `sglab record`, type while the data streams:
 | Enter / `?` | live status (rate, dropped samples, bad lines) |
 | `q` | stop → asks the after-recording questions → saves |
 
-Before START it asks subject, protocol, trial (auto-numbered), posture and operator
-(remembering your last answers); after STOP it asks quality, notes, keep/discard.
+Before START it asks subject, trial (auto-numbered per subject), a short title (max 32
+characters), a free-text description and operator; after STOP it asks quality, notes,
+keep/discard. The session is saved as `<date>_<subject>_T<trial>_<title>`, e.g.
+`20261204_S004_T03_walk-stairs`.
 Change those questions in `config/session_fields.toml`.
 
 If the terminal is closed mid-recording, the data is safe in `data/raw/_incoming/`;
-run `sglab recover`. Old CSVs from before this tool: `sglab import file.csv --subject S001 --protocol rest`.
+run `sglab recover`. Old CSVs from before this tool: `sglab import file.csv --subject S001 --title rest`.
 
 ## Two ways to run it
 
@@ -102,7 +104,7 @@ Server admin commands: `sglab user …`, `sglab pki …`, `sglab node …`, `sgl
 ## Web UI
 
 The browser can run the whole experiment, not just show results:
-**New trial** (devices, subject, protocol…) → **Live** (stream health, live waveforms,
+**New trial** (devices, subject, title + description…) → **Live** (stream health, live waveforms,
 buttons for cuff/pulse-ox/markers, Stop) → **Finish** (after-questions, save, auto-process)
 → **Session page** with interactive plots. The session page puts everything on one time axis and re-loads detail as you zoom (single pulses,
 single camera frames, per-minute eye measures). **Home** is the operator's start page, **Platform**

@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS subjects (
 CREATE TABLE IF NOT EXISTS sessions (
     session_id   TEXT PRIMARY KEY,
     subject_id   TEXT,
-    protocol     TEXT,
+    protocol     TEXT,                 -- sessions from before titles (2026-12)
     trial        INTEGER,
     started_at   TEXT,                 -- ISO 8601 UTC
     duration_s   REAL,
@@ -44,7 +44,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     notes        TEXT,
     path         TEXT,                 -- relative to data root
     extra        TEXT,                 -- JSON: every other metadata field
-    indexed_at   TEXT
+    indexed_at   TEXT,
+    title        TEXT                  -- short operator title, the end of the session id
 );
 
 CREATE TABLE IF NOT EXISTS streams (
@@ -93,7 +94,9 @@ CREATE INDEX IF NOT EXISTS idx_runs_session ON runs(session_id, stream);
 
 SUBJECT_ID_RE = re.compile(r"S\d{3,}")   # S001, S002, ... – a code, never a name
 
-CORE = {"subject_id", "protocol", "trial", "quality", "operator", "notes"}
+CORE = {"subject_id", "protocol", "title", "trial", "quality", "operator", "notes"}
+SESSION_COLS = ["session_id", "subject_id", "protocol", "trial", "started_at", "duration_s", "status", "quality",
+                "operator", "notes", "path", "extra", "indexed_at", "title"]
 
 
 def _now() -> str:
@@ -114,6 +117,10 @@ class Catalog:
         self.con = sqlite3.connect(self.db_path, check_same_thread=False)
         self.con.row_factory = sqlite3.Row
         self.con.executescript(SCHEMA)
+        cols = {r["name"] for r in self.q("PRAGMA table_info(sessions)")}
+        if "title" not in cols:  # catalogs made before session titles
+            self.con.execute("ALTER TABLE sessions ADD COLUMN title TEXT")
+            self.con.commit()
 
     def close(self):
         self.con.close()
@@ -199,8 +206,9 @@ class Catalog:
         self.con.commit()
         return [r["session_id"] for r in rows]
 
-    def next_trial(self, subject_id: str, protocol: str) -> int:
-        r = self.q("SELECT MAX(trial) AS m FROM sessions WHERE subject_id=? AND protocol=?", (subject_id, protocol))
+    def next_trial(self, subject_id: str) -> int:
+        """Trials are numbered per subject, so <date>_<subject>_T<trial> names one session."""
+        r = self.q("SELECT MAX(trial) AS m FROM sessions WHERE subject_id=?", (subject_id,))
         return int(r[0]["m"] or 0) + 1
 
     # -- sessions -----------------------------------------------------------
@@ -218,10 +226,10 @@ class Catalog:
         cur = self.con.cursor()
         cur.execute("DELETE FROM sessions WHERE session_id=?", (sid,))
         cur.execute(
-            "INSERT INTO sessions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            f"INSERT INTO sessions ({','.join(SESSION_COLS)}) VALUES ({','.join('?' * len(SESSION_COLS))})",
             (sid, subj, meta.get("protocol"), meta.get("trial"), doc.get("started_at"), doc.get("duration_s"),
              doc.get("status", "ok"), meta.get("quality"), meta.get("operator"), meta.get("notes"), rel,
-             json.dumps(extra, default=str), _now()))
+             json.dumps(extra, default=str), _now(), meta.get("title")))
         for s in doc.get("streams", []):
             st = s.get("stats", {})
             cur.execute("INSERT INTO streams VALUES (?,?,?,?,?,?,?,?,?,?,?)",
@@ -261,7 +269,8 @@ class Catalog:
         return n
 
     def sessions(self, subject: str | None = None, protocol: str | None = None,
-                 include_discarded: bool = False) -> list[dict]:
+                 include_discarded: bool = False, title: str | None = None) -> list[dict]:
+        """`title`: sessions whose title (or, from before titles, protocol) contains this text."""
         sql = """SELECT s.*,
                    (SELECT COUNT(*) FROM streams t WHERE t.session_id = s.session_id) AS n_streams,
                    (SELECT COUNT(*) FROM events e WHERE e.session_id = s.session_id AND e.kind = 'bp') AS n_bp,
@@ -272,6 +281,9 @@ class Catalog:
             sql += " AND s.subject_id = ?"; args.append(subject)
         if protocol:
             sql += " AND s.protocol = ?"; args.append(protocol)
+        if title:
+            sql += " AND COALESCE(s.title, s.protocol, '') LIKE ? ESCAPE '\\'"
+            args.append("%" + title.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
         if not include_discarded:
             sql += " AND s.status != 'discard'"
         sql += " ORDER BY s.started_at DESC"

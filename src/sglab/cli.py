@@ -5,12 +5,12 @@
   sglab record finger glasses        record from devices named in config/lab.toml (or ports)
   sglab record sim                   practice run with a simulated ESP32
   sglab subject add | sglab subject rename OLD NEW | sglab subject delete ID | sglab subjects
-  sglab list [--subject S001] [--protocol rest] [--all]
+  sglab list [--subject S001] [--title walk] [--all]
   sglab show <session>
   sglab process <session>... | --all [--force]
   sglab dataset build [--name bp] | list   Layer 3: cuff/pulse-ox readings joined to the PPG
   sglab model train [--config F] | sweep [--trials N] | list   Layer 4: validated BP models
-  sglab import file.csv --subject S001 --protocol rest --role finger
+  sglab import file.csv --subject S001 --title rest --role finger
   sglab reindex | sglab recover
   sglab serve [--lan] [--token auto]  web UI (run trials + browse) at http://<ip>:8000
   sglab worker URL --token-file F    process the server's queued jobs on this computer
@@ -228,10 +228,10 @@ def cmd_subjects(a):
 
 def cmd_list(a):
     s, cat = _ctx()
-    rows = cat.sessions(a.subject, a.protocol, include_discarded=a.all)
-    t = Table("session", "subject", "protocol", "trial", "dur (s)", "streams", "BP", "processed", "quality", "status")
+    rows = cat.sessions(a.subject, include_discarded=a.all, title=a.title)
+    t = Table("session", "subject", "title", "trial", "dur (s)", "streams", "BP", "processed", "quality", "status")
     for r in rows:
-        t.add_row(r["session_id"], r["subject_id"] or "", r["protocol"] or "", str(r["trial"] or ""),
+        t.add_row(r["session_id"], r["subject_id"] or "", r["title"] or r["protocol"] or "", str(r["trial"] or ""),
                   f"{r['duration_s'] or 0:.0f}", str(r["n_streams"]), str(r["n_bp"]),
                   f"{r['n_processed']}/{r['n_streams']}", r["quality"] or "", r["status"])
     console.print(t)
@@ -245,7 +245,7 @@ def cmd_show(a):
     if not x:
         raise SystemExit(f"no unique session matching {a.session!r}")
     console.rule(x["session_id"])
-    meta = {k: x[k] for k in ("subject_id", "protocol", "trial", "started_at", "duration_s", "status", "quality",
+    meta = {k: x[k] for k in ("subject_id", "title", "protocol", "trial", "started_at", "duration_s", "status", "quality",
                               "operator", "notes", "path")}
     meta.update(x["extra"])
     t = Table(show_header=False)
@@ -412,7 +412,7 @@ def cmd_recover(a):
         for tmp in folder.glob("*.rawlog.tmp"):
             tmp.rename(tmp.with_suffix(""))
         meta = doc.get("metadata", {})
-        sid = (f"{folder.name}_{meta.get('subject_id', 'UNK')}_{meta.get('protocol', 'na')}_recovered")
+        sid = f"{folder.name}_{meta.get('subject_id', 'UNK')}_recovered"
         doc.update(session_id=sid, status="incomplete", streams=streams, metadata=meta)
         if not (folder / "events.csv").exists():
             (folder / "events.csv").write_text("t_s,wall_time,kind,source,sys_mmhg,dia_mmhg,hr_bpm,spo2_pct,label\n")
@@ -442,8 +442,8 @@ def cmd_import(a):
         io["channels"] = dict(c.split("=", 1) for c in a.channel)
     df = load_csv(src, IOConfig(**io))  # validates that the pipeline can read it
     started = datetime.fromtimestamp(src.stat().st_mtime, timezone.utc)
-    meta = {"subject_id": a.subject, "protocol": a.protocol,
-            "trial": a.trial or cat.next_trial(a.subject, a.protocol), "imported_from": str(src)}
+    meta = {"subject_id": a.subject, "title": a.title,
+            "trial": a.trial or cat.next_trial(a.subject), "imported_from": str(src)}
     meta.update(_preset(a.meta))
     from .recorder import make_session_id
     sid = make_session_id(started, meta) + "_imp"
@@ -597,7 +597,7 @@ def build_parser() -> argparse.ArgumentParser:
     sa.set_defaults(func=cmd_subjects)
 
     ls = sub.add_parser("list", help="list sessions")
-    ls.add_argument("--subject"); ls.add_argument("--protocol")
+    ls.add_argument("--subject"); ls.add_argument("--title", help="only titles containing this text")
     ls.add_argument("--all", action="store_true", help="include discarded")
     ls.set_defaults(func=cmd_list)
 
@@ -632,7 +632,7 @@ def build_parser() -> argparse.ArgumentParser:
     mo.set_defaults(func=cmd_model)
 
     im = sub.add_parser("import", help="import an existing CSV recording")
-    im.add_argument("csv"); im.add_argument("--subject", required=True); im.add_argument("--protocol", required=True)
+    im.add_argument("csv"); im.add_argument("--subject", required=True); im.add_argument("--title", required=True)
     im.add_argument("--role", default="finger"); im.add_argument("--trial", type=int)
     im.add_argument("--time-col"); im.add_argument("--time-unit")
     im.add_argument("--channel", action="append", help="name=COLUMN")

@@ -56,10 +56,10 @@ def remote(tmp_path):
     tok = a.create_token("nbe-worker", "test")
     cat = Catalog(s.db_path, s.data_root)
     rec = Recording(s, [s.device("sim")])
-    rec.start({"subject_id": "S001", "protocol": "rest"})
+    rec.start({"subject_id": "S001", "title": "rest"})
     time.sleep(25)
     rec.stop()
-    dest, _ = rec.finalize({"subject_id": "S001", "protocol": "rest", "trial": 1, "keep": True})
+    dest, _ = rec.finalize({"subject_id": "S001", "title": "rest", "trial": 1, "keep": True})
     sid = cat.upsert_session(dest)
     from sglab.web.app import create_app
     return s, create_app(s), tok, sid
@@ -162,7 +162,7 @@ def test_process_all_queues_every_kept_session(remote):
     ada = TestClient(app)
     ada.post("/login", data={"username": "ada", "password": PW}, headers=ORIGIN)
     assert "Process all" in ada.get("/").text
-    r = ada.post("/sessions/process-all", data={"subject": "", "protocol": ""}, headers=ORIGIN, follow_redirects=False)
+    r = ada.post("/sessions/process-all", data={"subject": "", "title": ""}, headers=ORIGIN, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/?queued=1"
     jobs = JobQueue(s.db_path).recent()
     assert [(j["session_id"], j["state"], j["force"]) for j in jobs] == [(sid, "queued", 0)]

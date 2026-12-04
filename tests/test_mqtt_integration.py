@@ -154,8 +154,8 @@ def test_trial_over_mqtt_mtls(stack):
         assert dev()["mqtt://FNG03"]["online"] is False  # registered, never connected
         assert set(dev()) == {"mqtt://FNG02", "mqtt://FNG03", "mqtt://GLS03"}  # local devices hidden on this server
 
-        r = c.post("/trial/start", data={"devices": ["mqtt://FNG02"], "subject_id": "S001", "protocol": "rest",
-                                         "trial": "1", "posture": "sitting", "operator": "EV"}, follow_redirects=False)
+        r = c.post("/trial/start", data={"devices": ["mqtt://FNG02"], "subject_id": "S001", "title": "rest",
+                                         "trial": "1", "operator": "EV"}, follow_redirects=False)
         assert r.status_code == 303, r.text
         tid = r.headers["location"].rsplit("/", 1)[1]
         assert _wait(lambda: c.get(f"/api/trials/{tid}").json()["streams"][0]["samples"] > 250, 10)
@@ -330,8 +330,8 @@ def test_camera_trial_through_usb_gateway(stack, tmp_path):
             assert _wait(lambda: dev()["mqtt://GLS03"]["online"], 15), (
                 dev()["mqtt://GLS03"], gw.uplink.connected, gw.uplink.last_error, gw.board.connected, gw.board.warnings,
                 (tmp_path / "mosquitto.log").read_text()[-1500:])
-            r = c.post("/trial/start", data={"devices": ["mqtt://GLS03"], "subject_id": "S001", "protocol": "rest",
-                                             "trial": "1", "posture": "sitting", "operator": "EV"}, follow_redirects=False)
+            r = c.post("/trial/start", data={"devices": ["mqtt://GLS03"], "subject_id": "S001", "title": "rest",
+                                             "trial": "1", "operator": "EV"}, follow_redirects=False)
             assert r.status_code == 303, r.text
             tid = r.headers["location"].rsplit("/", 1)[1]
 

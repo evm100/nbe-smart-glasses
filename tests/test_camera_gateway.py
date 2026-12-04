@@ -192,7 +192,7 @@ def test_gateway_to_recording_nothing_lost(lab, tmp_path):
     th.start()
     try:
         rec = Recording(lab, [{"port": "mqtt://GLS03", "role": "glasses"}])
-        t = threading.Thread(target=lambda: setattr(rec, "warn", rec.start({"subject_id": "S001", "protocol": "rest"})))
+        t = threading.Thread(target=lambda: setattr(rec, "warn", rec.start({"subject_id": "S001", "title": "rest"})))
         t.start()
         time.sleep(0.2)
         for c in chunks(data, random.Random(9)):  # the board on USB, while the trial runs
@@ -207,7 +207,7 @@ def test_gateway_to_recording_nothing_lost(lab, tmp_path):
         live = rec.live_status()[0]["video"][0]
         prev = rec.workers[0].video[1].preview()
         rec.stop()
-        dest, doc = rec.finalize({"subject_id": "S001", "protocol": "rest"})
+        dest, doc = rec.finalize({"subject_id": "S001", "title": "rest"})
     finally:
         stop.set()
         th.join(2)

@@ -4,7 +4,9 @@
 # ask      = "before" (asked before START) | "after" (asked after STOP)
 # type     = "str" | "int" | "float" | "choice" | "bool" | "subject"
 # remember = true  -> last answer is offered as the default next time
-# default  = value, or "auto" for trial (next free number for subject+protocol)
+# default  = value, or "auto" for trial (next free number for the subject)
+# max_len  = (str) longest accepted answer
+# multiline = true -> (str) a text box on the web form instead of one line
 
 [[field]]
 name = "subject_id"
@@ -15,42 +17,33 @@ required = true
 remember = true
 
 [[field]]
-name = "protocol"
-prompt = "Protocol / condition"
-type = "choice"
-choices = ["rest", "paced_breathing", "post_exercise", "cold_pressor", "posture_change", "valsalva", "mental_stress", "cued_blinks", "other"]
-ask = "before"
-remember = true
-
-[[field]]
 name = "trial"
 prompt = "Trial number"
 type = "int"
 default = "auto"
 ask = "before"
 
+# the title ends the session id (date_subject_trial_title), so it is kept short
 [[field]]
-name = "posture"
-prompt = "Posture"
-type = "choice"
-choices = ["sitting", "standing", "supine"]
-default = "sitting"
+name = "title"
+prompt = "Title"
+type = "str"
 ask = "before"
-remember = true
+max_len = 32
+
+[[field]]
+name = "description"
+prompt = "Description (activities, conditions, anything to know)"
+type = "str"
+ask = "before"
+required = false
+multiline = true
 
 [[field]]
 name = "operator"
 prompt = "Operator (your initials)"
 type = "str"
 ask = "before"
-remember = true
-
-[[field]]
-name = "room_temp_c"
-prompt = "Room temperature (C, optional)"
-type = "float"
-ask = "before"
-required = false
 remember = true
 
 [[field]]

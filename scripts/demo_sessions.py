@@ -12,7 +12,7 @@ s = load_settings(); cat = Catalog(s.db_path, s.data_root)
 def session(subj, proto, devices, dur, events, sim):
     cat.upsert_subject({"subject_id": subj, "sex": "na", "fitzpatrick": "III"}) if not cat.subject(subj) else None
     rec = Recording(s, [s.device(d) for d in devices], sim_kw=sim)
-    rec.start({"subject_id": subj, "protocol": proto})
+    rec.start({"subject_id": subj, "title": proto})
     t0 = time.monotonic()
     for t, kind, kw in events:
         time.sleep(max(0, t - (time.monotonic() - t0)))
@@ -20,7 +20,7 @@ def session(subj, proto, devices, dur, events, sim):
     time.sleep(max(0, dur - (time.monotonic() - t0)))
     rec.stop()
     rec.subject_snapshot = cat.subject(subj)
-    meta = {"subject_id": subj, "protocol": proto, "trial": cat.next_trial(subj, proto), "posture": "sitting",
+    meta = {"subject_id": subj, "title": proto, "trial": cat.next_trial(subj),
             "operator": "EV", "quality": "good", "notes": "simulated demo session", "keep": True}
     dest, doc = rec.finalize(meta)
     print("saved", cat.upsert_session(dest), flush=True)

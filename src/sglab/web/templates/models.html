@@ -98,10 +98,10 @@ details.guide dd { color: var(--text-2); }
 <div class="card scroll">
   <div class="note" style="margin-bottom:6px">Run the model over a session's PPG and compare with its cuff readings. The fair test is a session of someone the model never trained on — record one, process it, and check here <em>before</em> rebuilding the dataset.</div>
   <table>
-    <thead><tr><th>Session</th><th>Subject</th><th>Protocol</th><th class="num">Cuff readings</th><th>Status</th><th></th></tr></thead>
+    <thead><tr><th>Session</th><th>Subject</th><th>Title</th><th class="num">Cuff readings</th><th>Status</th><th></th></tr></thead>
     <tbody>
     {% for x in tests %}
-      <tr><td><a href="/sessions/{{ x.sid }}">{{ x.sid }}</a></td><td>{{ x.subject or '' }}</td><td>{{ x.protocol or '' }}</td>
+      <tr><td><a href="/sessions/{{ x.sid }}">{{ x.sid }}</a></td><td>{{ x.subject or '' }}</td><td>{{ x.title or '' }}</td>
         <td class="num">{{ x.n_bp }}</td>
         <td>{% if not x.processed %}<span class="pill incomplete">not processed</span>{% elif x.seen %}<span class="pill">in training data ({{ x.seen | join(', ') }})</span>{% else %}<span class="pill good">new to the model</span>{% endif %}</td>
         <td><a href="/sessions/{{ x.sid }}#bp-sec">predict →</a></td></tr>

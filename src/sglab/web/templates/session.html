@@ -54,10 +54,11 @@ details.sec > summary { cursor: pointer; font-weight: 600; font-size: 16px; marg
 {% block content %}
 <h1>{{ s.session_id }}</h1>
 <div class="sub">
-  {{ s.subject_id }} · {{ s.protocol }} · trial {{ s.trial }} · {{ doc.started_at_local or s.started_at }}
+  {{ s.subject_id }} · {{ s.title or s.protocol or 'untitled' }} · trial {{ s.trial }} · {{ doc.started_at_local or s.started_at }}
   {% if s.operator %}· recorded by {{ s.operator }}{% endif %} ·
   <span class="pill {{ s.status }}">{{ s.status }}</span>
   {% if s.quality %}<span class="pill {{ s.quality }}">{{ s.quality }}</span>{% endif %}
+  {% if s.extra.description %}<div style="margin-top:4px; white-space:pre-line">{{ s.extra.description }}</div>{% endif %}
   {% if s.notes %}<div style="margin-top:4px">“{{ s.notes }}”</div>{% endif %}
 </div>
 

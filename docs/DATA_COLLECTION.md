@@ -13,7 +13,10 @@ readings before, during and after each change.
 
 ## Suggested session plan (per subject, adjust with your PI / IRB protocol)
 
-| Protocol (`protocol` field) | What happens | Expected change |
+Sessions carry a short **title** (it ends the session id) and a free-text **description**
+of the activities and conditions; the names below are good titles, not a fixed list.
+
+| Condition | What happens | Expected change |
 |---|---|---|
 | `rest` | 5 min seated, quiet | baseline |
 | `paced_breathing` | 6 breaths/min for 3 min | HR/BP oscillation |

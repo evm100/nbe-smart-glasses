@@ -41,10 +41,10 @@
   <div class="card scroll">
     <h3>Latest recordings <a href="/">all sessions →</a></h3>
     <table>
-      <thead><tr><th>Recording</th><th>Subject</th><th>Protocol</th><th class="num">Length</th><th>Processed</th><th>Quality</th></tr></thead>
+      <thead><tr><th>Recording</th><th>Subject</th><th>Title</th><th class="num">Length</th><th>Processed</th><th>Quality</th></tr></thead>
       <tbody>
       {% for r in recent %}
-        <tr><td><a href="/sessions/{{ r.session_id }}">{{ (r.started_at or '')[:16].replace('T', ' ') }}</a></td><td>{{ r.subject_id or '' }}</td><td>{{ r.protocol or '' }}</td>
+        <tr><td><a href="/sessions/{{ r.session_id }}">{{ (r.started_at or '')[:16].replace('T', ' ') }}</a></td><td>{{ r.subject_id or '' }}</td><td>{{ r.title or r.protocol or '' }}</td>
           <td class="num">{{ '%d:%02d'|format(((r.duration_s or 0) // 60)|int, ((r.duration_s or 0) % 60)|int) }}</td>
           <td>{% if r.n_streams and r.n_processed >= r.n_streams %}<span class="pill ok">yes</span>{% else %}<span class="pill incomplete">{{ r.n_processed }}/{{ r.n_streams }}</span>{% endif %}</td>
           <td>{% if r.quality %}<span class="pill {{ r.quality }}">{{ r.quality }}</span>{% endif %}</td></tr>

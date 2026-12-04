@@ -63,8 +63,7 @@ def cuff_status(hub, **kw):
 
 
 def start_trial(lab):
-    r = lab.c.post("/trial/start", data={"devices": ["sim"], "subject_id": "S001", "protocol": "rest", "trial": "1",
-                                         "posture": "sitting"}, headers=lab.tok["olga"], follow_redirects=False)
+    r = lab.c.post("/trial/start", data={"devices": ["sim"], "subject_id": "S001", "title": "rest", "trial": "1"}, headers=lab.tok["olga"], follow_redirects=False)
     assert r.status_code == 303, r.text
     return r.headers["location"].rsplit("/", 1)[1]
 

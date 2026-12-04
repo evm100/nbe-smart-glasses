@@ -86,8 +86,9 @@ sglab serve --lan --token auto
    - **Verify:** the real devices show "○ port not found" until hardware is plugged in.
 2. Choose **＋ new subject…**.
    - **Verify:** a sub-form appears with the next free ID (e.g. S002).
-3. Pick protocol `cold_pressor`.
-   - **Verify:** Trial number updates automatically (1 for a new subject + protocol).
+3. Type the title `cold pressor` (and optionally a description).
+   - **Verify:** Trial number updates automatically (1 for a new subject), and the
+     "Saved as" line shows `<today>_S002_T01_cold-pressor`.
 4. Click **Start recording**.
 
 **Live page:**
@@ -136,7 +137,7 @@ Simulated data shows a slow drift in `dia_rel` by design. On real data, use this
 3. **Import an old CSV:**
 
    ```bash
-   sglab import path/to/old.csv --subject S001 --protocol rest
+   sglab import path/to/old.csv --subject S001 --title rest
    ```
 
    - **Verify:** it appears in the list and processes.
@@ -152,7 +153,7 @@ Flash `firmware/esp-idf/ppg_stream` (see its README: `idf.py set-target esp32s3`
 3. Run a short smoke test:
 
    ```bash
-   sglab record finger --duration 15 --yes --meta subject_id=S001 --meta protocol=other --meta operator=EV --meta quality=usable --meta keep=n
+   sglab record finger --duration 15 --yes --meta subject_id=S001 --meta title=smoke-test --meta operator=EV --meta quality=usable --meta keep=n
    ```
 
    (`keep=n` saves it as discard, so the test doesn't clutter the lists.)

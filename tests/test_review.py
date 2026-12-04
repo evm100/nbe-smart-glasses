@@ -59,7 +59,7 @@ def test_aux_streams_recorded_and_served(lab):
 
     s, cat = lab
     rec = Recording(s, [s.device("sim_multi")], sim_kw={"realtime": True})
-    assert not rec.start({"subject_id": "S001", "protocol": "rest"})
+    assert not rec.start({"subject_id": "S001", "title": "rest"})
     time.sleep(6.5)
     live = rec.live_status()[0]["aux"]
     assert {a["name"] for a in live} == {"sweat", "skin", "cam_feat"}
@@ -67,7 +67,7 @@ def test_aux_streams_recorded_and_served(lab):
     assert sweat["channels"] == ["glucose", "lactate", "cortisol"] and sweat["units"] == ["uM", "mM", "ng/mL"]
     assert sweat["last"][2] is not None       # cortisol reads every 5th sample: its last value is kept
     rec.stop()
-    dest, doc = rec.finalize({"subject_id": "S001", "protocol": "rest", "trial": 1, "keep": True})
+    dest, doc = rec.finalize({"subject_id": "S001", "title": "rest", "trial": 1, "keep": True})
     aux = {a["name"]: a for a in doc["aux"]}
     assert aux["sweat"]["stats"]["n_samples"] >= 6 and aux["sweat"]["stats"]["n_dropped_seq"] == 0
     assert aux["cam_feat"]["kind"] == "features" and aux["cam_feat"]["src"] == "cam" and aux["cam_feat"]["role"] == "glasses"
@@ -103,10 +103,10 @@ def test_signal_zoom_and_quality(lab):
 
     s, cat = lab
     rec = Recording(s, [s.device("sim")], sim_kw={})
-    assert not rec.start({"subject_id": "S001", "protocol": "rest"})
+    assert not rec.start({"subject_id": "S001", "title": "rest"})
     time.sleep(30)
     rec.stop()
-    dest, _ = rec.finalize({"subject_id": "S001", "protocol": "rest", "trial": 1, "keep": True})
+    dest, _ = rec.finalize({"subject_id": "S001", "title": "rest", "trial": 1, "keep": True})
     sid = cat.upsert_session(dest)
     process_session(s, cat, sid, log=lambda *_: None, plot=False)
     c = TestClient(create_app(s))

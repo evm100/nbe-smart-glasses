@@ -219,8 +219,7 @@ def app(tmp_path):
 
 
 def _start_trial(c, device="sim_cam"):
-    r = c.post("/trial/start", data={"devices": [device], "subject_id": "S001", "protocol": "rest", "trial": "1",
-                                     "posture": "sitting", "operator": "ol"}, follow_redirects=False)
+    r = c.post("/trial/start", data={"devices": [device], "subject_id": "S001", "title": "rest", "trial": "1", "operator": "ol"}, follow_redirects=False)
     assert r.status_code == 303, r.text
     return r.headers["location"].rsplit("/", 1)[1]
 

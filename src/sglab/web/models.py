@@ -94,7 +94,7 @@ def models_page(request: Request, user=viewer):
     seen = {r["role"]: set(r["m"].get("subjects", [])) for r in best}
     c = ctx.cat()
     try:
-        tests = [{"sid": x["session_id"], "subject": x.get("subject_id"), "protocol": x.get("protocol"),
+        tests = [{"sid": x["session_id"], "subject": x.get("subject_id"), "title": x.get("title") or x.get("protocol"),
                   "started": x.get("started_at"), "n_bp": x["n_bp"], "processed": x["n_processed"] > 0,
                   "seen": [r for r, subj in seen.items() if subject_code(x.get("subject_id")) in subj]}
                  for x in c.sessions() if x.get("n_bp")][:15]

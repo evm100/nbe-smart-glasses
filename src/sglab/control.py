@@ -47,6 +47,8 @@ def form_to_meta(fields: list[dict], phase: str, form: dict, skip: set[str] = fr
             errors.append(f"{f.get('prompt', name)} is required")
         if f.get("type") == "choice" and val is not None and val not in f.get("choices", []):
             errors.append(f"{f.get('prompt', name)}: {val!r} is not an option")
+        if f.get("max_len") and isinstance(val, str) and len(val) > f["max_len"]:
+            errors.append(f"{f.get('prompt', name)}: at most {f['max_len']} characters")
         out[name] = val
     if errors:
         raise TrialError("; ".join(errors))
@@ -68,7 +70,7 @@ class Trial:
     def brief(self) -> dict:
         return {"id": self.id, "owner": self.owner, "state": self.state, "device_keys": self.device_keys,
                 "devices": [d.get("label") or d["port"] for d in self.devices],
-                "subject_id": self.pre.get("subject_id"), "protocol": self.pre.get("protocol"),
+                "subject_id": self.pre.get("subject_id"), "title": self.pre.get("title"),
                 "trial": self.pre.get("trial"), "started": self.started_wall,
                 "elapsed_s": round(self.rec.now(), 1) if self.rec and self.state == "recording" else None}
 

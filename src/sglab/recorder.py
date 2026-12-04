@@ -553,10 +553,16 @@ class Recording:
         return dest, doc
 
 
+TITLE_ID_LEN = 32  # the title part of a session id (config/session_fields.toml caps the title itself)
+
+
 def make_session_id(started_at: datetime, meta: dict) -> str:
-    stamp = started_at.astimezone().strftime("%Y%m%d_%H%M%S")
-    subj = _safe(meta.get("subject_id", "UNK"))
-    proto = _safe(meta.get("protocol", "na"))
+    """<date>_<subject>_T<trial>_<title>, e.g. 20261204_S004_T03_walk-and-stairs. finalize()
+    appends a timestamp in the rare case the id is already taken (same subject + trial number)."""
+    day = started_at.astimezone().strftime("%Y%m%d")
+    subj = _safe(meta.get("subject_id") or "UNK")
     trial = meta.get("trial")
     t = f"_T{int(trial):02d}" if isinstance(trial, (int, float)) or str(trial).isdigit() else ""
-    return f"{stamp}_{subj}_{proto}{t}"
+    title = meta.get("title") or meta.get("protocol")  # protocol: callers from before titles
+    name = _safe(title)[:TITLE_ID_LEN].strip("-") if title else ""
+    return f"{day}_{subj}{t}" + (f"_{name}" if name else "")
