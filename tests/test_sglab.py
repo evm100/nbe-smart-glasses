@@ -297,6 +297,7 @@ def test_web_trial_lifecycle(lab):
     time.sleep(2.0)
     st = c.get(api).json()
     assert st["state"] == "recording" and len(st["streams"]) == 2
+    assert abs(st["t0_unix"] + st["elapsed_s"] - time.time()) < 2  # the page's real times: t0 + t_s
     assert all(x["samples"] > 50 for x in st["streams"])
     live = c.get(api + "/live").json()
     assert len(live) == 2 and len(live[0]["t"]) > 50
@@ -306,7 +307,8 @@ def test_web_trial_lifecycle(lab):
     assert all(m["next"] >= x["next"] for m, x in zip(more, live)) and len(more[0]["t"]) > 0
     assert more[0]["t"][0] > live[0]["t"][-1] - 0.05 and more[0]["now"] >= live[0]["now"]
     assert c.get(api + "/live", params={"after": "x"}).status_code == 400
-    assert "Stop" in c.get(f"/trials/{tid}").text
+    page = c.get(f"/trials/{tid}").text
+    assert "Stop" in page and "Single marker" in page and "const CAM_EXP_MAX = 120, CAM_GAIN_MAX = 10;" in page
 
     assert c.post(api + "/event", json={"kind": "bp", "sys_mmhg": 120, "dia_mmhg": 80}).status_code == 200
     bad = c.post(api + "/event", json={"kind": "bp", "sys_mmhg": 70, "dia_mmhg": 90})

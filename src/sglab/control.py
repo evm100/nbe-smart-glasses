@@ -21,6 +21,7 @@ from .commands import validate_event
 from .devices import DeviceError
 from .metadata import _convert, load_state, save_state
 from .recorder import Recording
+from .video import CAM_EXPOSURE_MAX, CAM_GAIN_MAX
 
 
 class TrialError(RuntimeError):
@@ -293,7 +294,8 @@ class TrialManager:
         with t.lock:
             out = {**t.brief(), "metadata": t.pre, "warnings": t.warnings}
             if t.rec is not None:
-                out.update(folder=t.rec.folder.name, streams=t.rec.live_status(), events=t.rec.all_events())
+                out.update(folder=t.rec.folder.name, streams=t.rec.live_status(), events=t.rec.all_events(),
+                           t0_unix=t.rec.t0_unix)  # wall clock of t_s = 0: the page shows real times
             return out
 
     def _video_writer(self, tid: str, stream: str):
@@ -379,11 +381,11 @@ class TrialManager:
                 label.append("auto exposure")
             else:  # EXP / GAIN switch the board to fixed exposure by themselves
                 if req.get("exposure") is not None:
-                    v = num("exposure", 0, 1200)
+                    v = num("exposure", 0, CAM_EXPOSURE_MAX)
                     parts.append(f"EXP={v}")
                     label.append(f"exposure {v}")
                 if req.get("gain") is not None:
-                    v = num("gain", 0, 30)
+                    v = num("gain", 0, CAM_GAIN_MAX)
                     parts.append(f"GAIN={v}")
                     label.append(f"gain {v}")
                 if req.get("aec") is False and not parts:

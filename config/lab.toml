@@ -47,7 +47,3 @@ sim = { fs = 100, hr_bpm = 68, seed = 3, dc = 40000, perfusion = 0.004, noise_fr
 [reference]
 bp_cuff = "TBD (model of arm cuff)"
 pulse_oximeter = "TBD (model of commercial finger PPG / pulse-ox)"
-
-# Web UI
-[ui]
-quick_markers = ["start task", "end task", "subject moved", "talking", "glasses adjusted"]

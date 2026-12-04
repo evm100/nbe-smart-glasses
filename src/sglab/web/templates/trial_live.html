@@ -72,6 +72,21 @@ canvas.chart { display: block; width: 100%; }
 .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--text-2); margin-top: 4px; }
 .legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
 .legend i.dot { width: 8px; height: 8px; border-radius: 50%; }
+/* activities: started with "Start" under the marker field, until stopped */
+.acts { display: grid; gap: 6px; }
+.acts:empty { display: none; }
+.act { display: grid; grid-template-columns: minmax(140px, 1.2fr) minmax(0, 2fr) 7ch 8.5rem; gap: 6px 14px; align-items: center;
+       border: 1px solid var(--border); border-left: 4px solid var(--good); border-radius: 8px; padding: 6px 10px; font-size: 13px; }
+.act.done { border-left-color: var(--muted); }
+.act .a-name { font-weight: 600; overflow-wrap: anywhere; }
+.act .a-when { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.act .a-when b { color: var(--text); font-weight: 500; }
+.act .a-dur { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; min-width: 5.5ch; }
+.act.done .a-dur { font-size: 15px; font-weight: 500; color: var(--text-2); }
+.act .a-btns { display: flex; gap: 6px; justify-content: flex-end; }
+.act .a-stop { border-color: var(--bad); color: var(--bad); font-weight: 600; }
+.act .a-x { padding: 2px 8px; color: var(--muted); }
+@media (max-width: 640px) { .act { grid-template-columns: 1fr auto auto; } .act .a-when { grid-column: 1 / -1; grid-row: 2; } }
 .feat { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .feat dt { color: var(--text-2); } .feat dd { margin: 0; text-align: right; }
 .permin { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
@@ -295,17 +310,18 @@ details.health > summary { cursor: pointer; font-weight: 600; margin: 28px 0 10p
   </form>
   <form class="row-inline" id="mk-form">
     <b style="width:90px">Marker</b>
-    <input type="text" name="label" placeholder="e.g. hand into ice water" required>
-    <button class="primary" type="submit">Add</button>
-    {% for q in quick_markers %}<button type="button" class="quick">{{ q }}</button>{% endfor %}
+    <input type="text" name="label" placeholder="e.g. subject moved, or ice stressor" required maxlength="120" style="min-width:240px">
+    <button class="primary" type="submit" value="single" title="Log a one-time event at this moment (Enter does this too)">Single marker</button>
+    <button class="primary" type="submit" value="start" title="Begin an activity: it is logged as started and listed below with a running timer until you press Stop">▶ Start</button>
   </form>
+  <div class="acts" id="acts" aria-live="polite"></div>
   <div class="flash" id="flash"></div>
 </div>
 
 <h2>Event log</h2>
 <div class="card scroll">
   <table>
-    <thead><tr><th class="num">t (s)</th><th>Kind</th><th>Source</th><th class="num">SBP</th><th class="num">DBP</th>
+    <thead><tr><th class="num">t (s)</th><th>Time</th><th>Kind</th><th>Source</th><th class="num">SBP</th><th class="num">DBP</th>
       <th class="num">HR</th><th class="num">SpO2</th><th>Label</th></tr></thead>
     <tbody id="events"></tbody>
   </table>
@@ -313,6 +329,7 @@ details.health > summary { cursor: pointer; font-weight: 600; margin: 28px 0 10p
 
 <script>
 const API = '/api/trials/{{ t.id }}', PAGE = '/trials/{{ t.id }}';
+const CAM_EXP_MAX = {{ cam_exp_max }}, CAM_GAIN_MAX = {{ cam_gain_max }};  // sglab.video: operator caps
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const ROLE_COLOR = r => ({finger: colors.s1, glasses: colors.s2}[r] || colors.s3);
 const fmt = v => v == null ? '' : v;
@@ -334,15 +351,101 @@ async function send(kind, values) {
                                          body: JSON.stringify(Object.assign({kind}, values))});
   const d = await r.json();
   if (!r.ok) { flash(d.error || 'error', true); return false; }
-  flash(`logged ${d.kind} at ${d.t_s.toFixed(1)} s`); poll(); return true;
+  flash(`logged ${d.kind}${d.label && d.kind === 'marker' ? ' “' + d.label + '”' : ''} at ${fmtClock(d.t_s)} (${d.t_s.toFixed(1)} s) · ${wallOf(d)}`);
+  poll(); return true;
 }
 function formValues(f) { return Object.fromEntries(new FormData(f).entries()); }
-for (const [id, kind] of [['bp-form', 'bp'], ['ox-form', 'spo2'], ['mk-form', 'marker']]) {
+for (const [id, kind] of [['bp-form', 'bp'], ['ox-form', 'spo2']]) {
   const f = $(id);
   f.addEventListener('submit', async e => { e.preventDefault(); if (await send(kind, formValues(f))) f.reset(); });
 }
+$('mk-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target, name = f.elements.label.value.trim();
+  if (!name) return;
+  const start = e.submitter && e.submitter.value === 'start';
+  if (await send('marker', {label: start ? 'start: ' + name : name})) f.reset();
+});
 $('cuff').onclick = () => send('cuff_start', {});
-document.querySelectorAll('.quick').forEach(b => b.onclick = () => send('marker', {label: b.textContent}));
+
+// ---- time formats: session time (t_s, as the clock at the top) and real time of day
+const fmtClock = s => {
+  s = Math.max(0, Math.floor(s));
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, ss = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+};
+// real time of an event: the session's t0 + t_s (the same clock for operator and device events);
+// the event's own wall_time if the server did not say t0
+function wallOf(e) {
+  const t0 = lastStatus && lastStatus.t0_unix;
+  const d = t0 ? new Date((t0 + e.t_s) * 1000) : e.wall_time ? new Date(e.wall_time) : null;
+  return d ? d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false}) : '';
+}
+
+// ---- activities. "Start" logs the marker "start: NAME"; Stop logs "end: NAME (started at T s, lasted
+// M:SS)" and ✕ logs "discarded: NAME (started at T s)". The list is rebuilt from the event log on every
+// poll, so it survives a reload and is the same on every operator's screen; nothing is ever deleted
+// from the log (a discarded activity keeps its start, plus the discard marker).
+const ACT_START = /^start: (.+)$/s, ACT_CLOSE = /^(end|discarded): (.+) \(started at (\d+\.\d) s[,)]/s;
+let acts = [], actsKey = '', pollAt = 0;
+function deriveActivities(events) {
+  const out = [];
+  for (const e of events) {
+    if (e.kind !== 'marker' || e.source !== 'operator') continue;
+    let m = ACT_START.exec(e.label || '');
+    if (m) { out.push({name: m[1], t0: e.t_s, t1: null, gone: false}); continue; }
+    m = ACT_CLOSE.exec(e.label || '');
+    if (!m) continue;
+    const a = out.find(a => !a.gone && a.name === m[2] && a.t0.toFixed(1) === m[3] && (m[1] === 'discarded' || a.t1 == null));
+    if (!a) continue;
+    if (m[1] === 'end') a.t1 = e.t_s; else a.gone = true;
+  }
+  // running first (oldest on top), then finished ones (latest first)
+  const live = out.filter(a => !a.gone);
+  return live.filter(a => a.t1 == null).concat(live.filter(a => a.t1 != null).reverse());
+}
+const nowS = () => lastStatus ? lastStatus.elapsed_s + (performance.now() - pollAt) / 1000 : 0;
+function renderActivities() {
+  const key = JSON.stringify(acts.map(a => [a.name, a.t0, a.t1])) + (lastStatus && lastStatus.t0_unix);
+  if (key !== actsKey) {
+    actsKey = key;
+    $('acts').innerHTML = acts.map((a, i) => {
+      const done = a.t1 != null;
+      const when = done
+        ? `<b>${wallOf({t_s: a.t0})} → ${wallOf({t_s: a.t1})}</b> · session ${fmtClock(a.t0)} → ${fmtClock(a.t1)}`
+        : `started <b>${wallOf({t_s: a.t0})}</b> · session ${fmtClock(a.t0)}`;
+      return `<div class="act ${done ? 'done' : 'running'}" data-i="${i}">
+        <span class="a-name">${done ? '' : '<span class="ok-dot">●</span> '}${esc(a.name)}</span>
+        <span class="a-when">${when}</span>
+        <span class="a-dur" title="${done ? 'how long it lasted' : 'running for'}">${fmtClock((done ? a.t1 : nowS()) - a.t0)}</span>
+        <span class="a-btns">${done ? '' : '<button type="button" class="a-stop">■ Stop</button>'}
+          <button type="button" class="a-x" title="Discard this activity (asks first)" aria-label="Discard ${esc(a.name)}">✕</button></span></div>`;
+    }).join('');
+  } else {  // only the running timers change
+    $('acts').querySelectorAll('.act.running').forEach(el => {
+      const a = acts[+el.dataset.i]; el.querySelector('.a-dur').textContent = fmtClock(nowS() - a.t0);
+    });
+  }
+}
+$('acts').addEventListener('click', async e => {
+  const el = e.target.closest('.act'), a = el && acts[+el.dataset.i];
+  if (!a) return;
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  const ref = `${a.name} (started at ${a.t0.toFixed(1)} s`;
+  if (btn.classList.contains('a-stop')) {
+    btn.disabled = true;
+    if (!await send('marker', {label: `end: ${ref}, lasted ${fmtClock(nowS() - a.t0)})`})) btn.disabled = false;
+  } else if (btn.classList.contains('a-x')) {
+    const running = a.t1 == null;
+    if (!confirm(`Discard the activity “${a.name}” (started ${fmtClock(a.t0)}, ${wallOf({t_s: a.t0})})?\n\n`
+        + (running ? 'It has not been stopped: it will not get an end time. ' : '')
+        + 'It is removed from this list and marked “discarded” in the event log (the log keeps every entry).')) return;
+    btn.disabled = true;
+    if (!await send('marker', {label: `discarded: ${ref})`})) btn.disabled = false;
+  }
+});
+setInterval(() => { if (acts.some(a => a.t1 == null)) renderActivities(); }, 250);
 $('stop').onclick = async () => {
   const cueOn = cueRunning();
   if (!confirm(cueOn ? 'A cued session is still running. Stop the recording anyway? Everything logged so far is kept.' : 'Stop the recording?')) return;
@@ -453,7 +556,7 @@ async function poll() {
   const r = await fetch(API);
   if (r.status === 404 || r.status === 410) { location.href = PAGE; return; }
   if (!r.ok) return;
-  const s = lastStatus = await r.json();
+  const s = lastStatus = await r.json(); pollAt = performance.now();
   if (s.state !== 'recording') { if (cueRunning()) CUE.run.ended = true; location.reload(); return; }  // the server kept the cue run (partial)
   const m = Math.floor(s.elapsed_s / 60), sec = Math.floor(s.elapsed_s % 60);
   $('clock').textContent = `${m}:${String(sec).padStart(2, '0')}`;
@@ -475,8 +578,9 @@ async function poll() {
   }).join('');
   if (problem && !$('health').dataset.auto) { $('health').open = true; $('health').dataset.auto = 1; }
   showCameras(s.streams.flatMap(x => (x.video || []).map(v => Object.assign({role: x.role, dev: x.dev}, v))));
+  acts = deriveActivities(s.events); renderActivities();
   $('events').innerHTML = s.events.slice().reverse().map(e =>
-    `<tr><td class="num">${e.t_s.toFixed(1)}</td><td>${esc(e.kind)}</td><td>${esc(e.source)}</td><td class="num">${fmt(e.sys_mmhg)}</td>
+    `<tr><td class="num">${e.t_s.toFixed(1)}</td><td style="font-variant-numeric: tabular-nums">${wallOf(e)}</td><td>${esc(e.kind)}</td><td>${esc(e.source)}</td><td class="num">${fmt(e.sys_mmhg)}</td>
      <td class="num">${fmt(e.dia_mmhg)}</td><td class="num">${fmt(e.hr_bpm)}</td><td class="num">${fmt(e.spo2_pct)}</td><td>${esc(e.label)}</td></tr>`).join('');
 }
 
@@ -647,8 +751,8 @@ function showCameras(list) {
             <div class="cam-ctl">
               <div class="ctl-head"><span>Camera settings</span>
                 <label class="chk" title="Let the sensor choose exposure and gain. Brightness then hunts, which the eye tracker reads as blinks — keep it off for recordings."><input type="checkbox" class="k-aec"> auto exposure</label></div>
-              <div class="row k-exp-row"><span>Exposure</span><input type="range" class="k-exp-r" min="0" max="1200" step="10"><input type="number" class="k-exp" min="0" max="1200" step="10"></div>
-              <div class="row k-gain-row"><span>Gain</span><input type="range" class="k-gain-r" min="0" max="30" step="1"><input type="number" class="k-gain" min="0" max="30" step="1"></div>
+              <div class="row k-exp-row"><span>Exposure</span><input type="range" class="k-exp-r" min="0" max="${CAM_EXP_MAX}" step="5"><input type="number" class="k-exp" min="0" max="${CAM_EXP_MAX}" step="5"></div>
+              <div class="row k-gain-row"><span>Gain</span><input type="range" class="k-gain-r" min="0" max="${CAM_GAIN_MAX}" step="1"><input type="number" class="k-gain" min="0" max="${CAM_GAIN_MAX}" step="1"></div>
               <div class="row k-win-row" title="Sensor window: a smaller square shows less of the scene, bigger (zoomed in). The frame size stays the same."><span>Field of view</span><input type="range" class="k-win-r" step="4"><input type="number" class="k-win" step="4"></div>
               <div class="k-win-extra" style="display:flex; justify-content:space-between; gap:8px"><span class="note">← narrower (zoom in) · wider →</span>
                 <label class="chk note" title="The board's stock framing, no sensor window."><input type="checkbox" class="k-stock"> stock framing</label></div>
@@ -724,8 +828,9 @@ function initCamCtl(name, c, s0) {
   box.style.setProperty('--disp', c.view.style.getPropertyValue('--disp'));  // as wide as the image
   if (!s0.win_ok) { q('.k-win-row').hidden = true; q('.k-win-extra').hidden = true; }
   for (const el of pairs.win) { el.min = s0.win_min || 240; el.max = s0.win_max || 600; }
-  // the sensor clamps exposure at one frame (exp_max lines): no point offering more
-  if (s0.exp_max) for (const el of pairs.exp) el.max = s0.exp_max;
+  // lab cap (CAM_EXP_MAX: longer exposures blur eye motion); also never more than one frame (exp_max
+  // lines), which the sensor clamps to anyway
+  if (s0.exp_max) for (const el of pairs.exp) el.max = Math.min(s0.exp_max, CAM_EXP_MAX);
   const want = () => ({aec: aec.checked, exposure: +pairs.exp[1].value, gain: +pairs.gain[1].value,
                        win: stock.checked ? 0 : +pairs.win[1].value});
   const shade = () => {
@@ -736,8 +841,8 @@ function initCamCtl(name, c, s0) {
   };
   const fill = s => {
     aec.checked = !!s.aec;
-    for (const e of pairs.exp) e.value = s.exposure ?? 300;
-    for (const e of pairs.gain) e.value = s.gain ?? 0;
+    for (const e of pairs.exp) e.value = s.exposure ?? 100;
+    for (const e of pairs.gain) e.value = s.gain ?? 4;
     stock.checked = !s.win;
     for (const e of pairs.win) e.value = s.win || Math.min(s.win_max || 600, Math.max(s.win_min || 240, 400));
     shade();

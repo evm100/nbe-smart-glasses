@@ -30,9 +30,11 @@ CONFIG_PPG_CAM_WIN_CIF=y
 CONFIG_PPG_CAM_WIN_CLKDIV=3
 CONFIG_PPG_CAM_CROP=112
 # exposure in sensor lines (119 us each at CLKDIV 3); the sensor clamps it at one frame (336 lines =
-# 40 ms at 25 fps), so the old 700 is no longer meaningful. 320 = 38 ms, about the brightest a frame
-# allows. With the IR LED fitted, go down to ~50-85 lines (6-10 ms) for sharper eyelids.
-CONFIG_PPG_CAM_EXPOSURE=320
+# 40 ms at 25 fps). 2026-12: boot at 100 lines (11.9 ms at CLKDIV 3, 6.0 ms at CLKDIV 1) and gain 4,
+# lit by the IR LED: the earlier 320 (38 ms) smeared eyelid motion across frames. The live view
+# caps operators at EXP 120 / GAIN 10 (sglab.video.CAM_EXPOSURE_MAX / CAM_GAIN_MAX).
+CONFIG_PPG_CAM_EXPOSURE=100
+CONFIG_PPG_CAM_GAIN=4
 # one queued frame of slack between the driver and the camera task (2 = the latest only)
 CONFIG_PPG_CAM_FB_COUNT=3
 # IR illuminator (docs/EYE_CAMERA.md): LED gate on D0 = GPIO1 (2026-11-25). On START..STOP at

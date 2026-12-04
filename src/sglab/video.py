@@ -28,6 +28,15 @@ import numpy as np
 
 from nbe_gateway.wire import FMT_GRAY8, FMT_JPEG, FMT_NAMES, VideoFrame
 
+# Operator limits for a fixed exposure (the live view's sliders and the settings API; 2026-12).
+# EXP counts sensor lines, so the time depends on the sensor clock: at CLK=1 a line is 59.5 us
+# (120 lines = 7.1 ms), at CLK=3 119 us (120 lines = 14.3 ms). Longer exposures smear eye
+# movements across the frame, which makes the frames useless for blink/openness labeling; the IR
+# LED supplies the light instead. Gain above ~10 mostly adds noise. The firmware itself accepts
+# EXP 0-1200 / GAIN 0-30, so these can be changed here without reflashing.
+CAM_EXPOSURE_MAX = 120
+CAM_GAIN_MAX = 10
+
 FILE_MAGIC = b"NBEVID01"
 FILE_HDR = struct.Struct("<8sHHB7x")
 REC_HDR = struct.Struct("<IIqdHBB")

@@ -9,6 +9,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from ..commands import CommandError
 from ..control import TrialError, form_to_meta
 from ..metadata import SUBJECT_FIELDS
+from ..video import CAM_EXPOSURE_MAX, CAM_GAIN_MAX
 from .security import require
 
 router = APIRouter()
@@ -165,8 +166,7 @@ def trial_page(request: Request, tid: str, user=operator):
     st = ctx.manager.status(tid)
     if t.state == "stopped":
         return ctx.render(request, "trial_finish.html", {"t": st, "fields": after_fields(ctx), "error": None})
-    return ctx.render(request, "trial_live.html", {"t": st, "quick_markers": ctx.settings.lab.get("ui", {}).get(
-        "quick_markers", ["start task", "end task", "subject moved", "talking", "glasses adjusted"])})
+    return ctx.render(request, "trial_live.html", {"t": st, "cam_exp_max": CAM_EXPOSURE_MAX, "cam_gain_max": CAM_GAIN_MAX})
 
 
 @router.post("/trials/{tid}/finish")

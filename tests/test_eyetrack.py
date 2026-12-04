@@ -158,25 +158,25 @@ def test_operator_camera_settings(tmp_path):
             break
         time.sleep(0.1)
     v = cam()
-    assert v["settings"] == {"aec": False, "exposure": 300, "gain": 2, "fps": 25, "win": 0,
+    assert v["settings"] == {"aec": False, "exposure": 100, "gain": 4, "fps": 25, "win": 0,
                              "win_ok": True, "win_min": 160, "win_max": 600,
                              "mode": None, "fps_sensor": None, "line_us": None, "exp_max": None, "ir": 100}
     url = f"{api}/video/{v['stream']}/settings"
-    r = c.post(url, json={"exposure": 450, "gain": 5, "win": 322})
-    assert r.status_code == 200 and r.json()["command"] == "CAM EXP=450 GAIN=5 WIN=320"
+    r = c.post(url, json={"exposure": 120, "gain": 10, "win": 322})  # the lab caps (sglab.video)
+    assert r.status_code == 200 and r.json()["command"] == "CAM EXP=120 GAIN=10 WIN=320"
     for _ in range(30):
-        if cam()["settings"]["exposure"] == 450:
+        if cam()["settings"]["exposure"] == 120:
             break
         time.sleep(0.1)
     s = cam()["settings"]
-    assert (s["exposure"], s["gain"], s["win"], s["aec"]) == (450, 5, 320, False)
+    assert (s["exposure"], s["gain"], s["win"], s["aec"]) == (120, 10, 320, False)
     assert c.post(url, json={"aec": True}).json()["command"] == "CAM AEC=1"
-    for bad in ({"gain": 31}, {"exposure": -1}, {"win": 100}, {"win": 601}, {"exposure": "x"}, {}):
+    for bad in ({"gain": 11}, {"exposure": 121}, {"exposure": -1}, {"win": 100}, {"win": 601}, {"exposure": "x"}, {}):
         r = c.post(url, json=bad)
         assert r.status_code == 400 and r.json()["error"], bad
     assert c.post(f"{api}/video/nope/settings", json={"gain": 1}).status_code == 400
     evs = [e for e in c.get(api).json()["events"] if e["kind"] == "camera"]
-    assert [e["command"] for e in evs] == ["CAM EXP=450 GAIN=5 WIN=320", "CAM AEC=1"]
+    assert [e["command"] for e in evs] == ["CAM EXP=120 GAIN=10 WIN=320", "CAM AEC=1"]
     # IR illuminator and fps cap (0 = no cap) pass through as they are
     assert c.post(url, json={"ir": 40, "fps": 0}).json()["command"] == "CAM FPS=0 IR=40"
     for _ in range(30):  # the sim answers with a fresh H line, like the firmware

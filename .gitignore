@@ -19,6 +19,7 @@ synthetic_demo.csv
 # ESP-IDF build outputs (sdkconfig is generated from sdkconfig.defaults + menuconfig;
 # commit it only if you want everyone to share the exact same settings)
 firmware/esp-idf/*/build/
+firmware/esp-idf/*/build_*/
 firmware/esp-idf/*/sdkconfig
 firmware/esp-idf/*/sdkconfig.old
 firmware/esp-idf/*/managed_components/

@@ -112,7 +112,7 @@ class SimSource:
         self.camera, self.cam_fps, self.cam_size = camera, cam_fps, cam_size
         self._eye = None
         self._cam_seq = 0
-        self._cam = {"aec": False, "exposure": 300, "gain": 2, "win": 0, "ir": 100}  # changed by "CAM ..." like the firmware
+        self._cam = {"aec": False, "exposure": 100, "gain": 4, "win": 0, "ir": 100}  # changed by "CAM ..." like the firmware
         # optional fake further sensors (protocol v2.1): a 1 Hz sweat-chemistry patch (glucose, lactate,
         # cortisol - clearly synthetic) and a skin thermometer; edge_features adds the frame statistics a
         # camera board can compute itself (firmware CONFIG_PPG_CAMERA_EDGE_FEATURES)

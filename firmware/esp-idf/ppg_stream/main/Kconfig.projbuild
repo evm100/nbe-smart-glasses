@@ -693,13 +693,13 @@ menu "PPG stream (MAX30102)"
             default n
             help
                 Off by default: auto exposure makes the image brightness hunt, which reads as eye
-                motion. Fixed values below; run-time "CAM EXP=300 GAIN=2" / "CAM AEC=1".
+                motion. Fixed values below; run-time "CAM EXP=100 GAIN=4" / "CAM AEC=1".
 
         config PPG_CAM_EXPOSURE
             int "Fixed exposure (aec_value in sensor lines, 0-1200; one frame = 336 lines CIF / 672 SVGA)"
             depends on PPG_CAMERA
             range 0 1200
-            default 700
+            default 100
 
         config PPG_CAM_GAIN
             int "Fixed analog gain (0-30)"

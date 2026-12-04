@@ -129,7 +129,7 @@ Deployment config lives in `config/server.toml` or the file in `$SGLAB_SERVER_CO
 
 | File | Controls |
 |---|---|
-| `config/lab.toml` | device names → ports + roles, baud, simulated devices, reference instrument models, `[ui] quick_markers = [...]` |
+| `config/lab.toml` | device names → ports + roles, baud, simulated devices, reference instrument models |
 | `config/sensors.toml` | the sensor / insight registry behind the Platform page and the names + units of auxiliary streams: add an entry when a new sensor arrives, keep the statuses honest |
 | `config/session_fields.toml` | the questions asked before/after each recording (CLI and web) |
 | `config/server.toml` / `/etc/nbe/server.toml` | deployment: data root, accounts, public URL, MQTT, PKI, provisioning (not committed) |
