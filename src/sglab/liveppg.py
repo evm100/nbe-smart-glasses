@@ -305,7 +305,7 @@ class LiveAnalysis(threading.Thread):
         if calibrated and cal is None:
             with self.bp_lock:
                 self.bp = {**base, "state": "needs_cal",
-                           "message": "Log a cuff reading to calibrate (Cuff inflation started → Log BP)."}
+                           "message": "Log a cuff reading to calibrate."}
             return
         n_good = feats.get("n_good", 0)
         if n_good < max(5, cfg3.min_good_beats // 2):

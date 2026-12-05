@@ -9,6 +9,7 @@ main { max-width: 1440px; }
 .tiles .k b { font-size: 22px; font-variant-numeric: tabular-nums; display: block; line-height: 1.2; }
 .tiles .k b small { font-size: 12px; font-weight: 500; color: var(--muted); margin-left: 3px; }
 .tiles .k span { font-size: 11px; text-transform: uppercase; letter-spacing: .03em; color: var(--text-2); }
+.tiles .k b .list { font-size: 14px; font-weight: 600; line-height: 1.35; display: block; padding-top: 3px; }
 .tiles .k em { display: block; font-style: normal; font-size: 12px; color: var(--text-2); }
 .tiles.in-card .k { background: var(--grid); border: 0; }
 .viewbar { position: sticky; top: 0; z-index: 20; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
@@ -100,13 +101,11 @@ details.sec > summary { cursor: pointer; font-weight: 600; font-size: 16px; marg
   </span>
   <button id="v-prev" title="Move earlier">◀</button><button id="v-next" title="Move later">▶</button>
   <span class="grow"></span>
-  <span class="note">All plots share this time range. Drag on any plot to zoom in — detail is re-loaded at full resolution. Double-click to see everything. Click to move the cursor.</span>
 </div>
 <details class="evs" id="evs" open><summary>Events <span class="note" id="evs-sum"></span></summary>
   <div class="card ev-wrap"><table>
     <thead><tr><th>Event</th><th>Kind</th><th>Start</th><th>End</th><th class="num">Duration</th><th>Details</th><th>Source</th><th></th></tr></thead>
     <tbody id="ev-rows"></tbody></table></div>
-  <div class="note" style="margin-top:4px">Times: session time (from the start of the recording), then the time of day. <b>Go to</b> fits an activity to the plots with a margin on each side; <b>Start</b> / <b>End</b> show 1 minute around that moment.</div>
 </details>
 <div class="toc" id="toc" style="margin-top:10px"></div>
 
@@ -115,7 +114,6 @@ details.sec > summary { cursor: pointer; font-weight: 600; font-size: 16px; marg
   <div class="controls">
     <label>Stream <select id="sig-stream">{% for x in streams %}<option>{{ x }}</option>{% endfor %}</select></label>
     <span class="seg" id="sig-source"><button data-s="filtered" class="on">Filtered</button><button data-s="raw">Raw counts</button></span>
-    <span class="note">Shaded bands = activities (start → end). ● = beat accepted, ○ = beat rejected (shown when 3 min or less is visible). Vertical lines = single events.</span>
   </div>
   <div id="sig" class="plot" style="height:320px"></div>
   <div class="res" id="sig-res"></div>
@@ -187,12 +185,11 @@ details.sec > summary { cursor: pointer; font-weight: 600; font-size: 16px; marg
   <div id="aux-cards" style="display:grid; gap:16px"></div>
 </div>
 
-<h2 id="sec-quality">Signal quality <span class="note">what was kept, what was rejected, and why</span></h2>
+<h2 id="sec-quality">Signal quality</h2>
 <div class="card">
   <div class="controls"><label>Stream <select id="q-stream">{% for x in streams %}<option>{{ x }}</option>{% endfor %}</select></label></div>
   <div id="q-verdict"></div>
   <div id="q-strip" class="plot" style="height:200px"></div>
-  <div class="res">Green bars = share of beats accepted in each 30 s. Red strip along the bottom = windows the window check rejected.</div>
   <div id="q-reasons" style="margin-top:10px"></div>
   <details style="margin-top:10px"><summary class="note" style="cursor:pointer">The measurements behind the window check, with the limits in force</summary>
     <div class="controls" style="margin-top:8px"><label>Measure <select id="q-metric"></select></label><span class="note" id="q-metric-note"></span></div>
@@ -209,7 +206,7 @@ details.sec > summary { cursor: pointer; font-weight: 600; font-size: 16px; marg
   <div id="feat" class="plot" style="height:400px"></div>
 </div>
 
-<h2 id="sec-events">Event log <span class="note">every entry, as recorded</span></h2>
+<h2 id="sec-events">Event log</h2>
 <div class="card scroll">
 <table>
   <thead><tr><th class="num">Time</th><th>Clock</th><th>Kind</th><th>Source</th><th class="num">SBP</th><th class="num">DBP</th>
@@ -554,7 +551,7 @@ function renderTiles() {
   $('tiles').innerHTML = Object.values(TILES).sort((a, b) => a.order - b.order).map(t =>
     `<div class="k"><span>${t.label}</span><b>${t.value}</b>${t.sub ? `<em>${t.sub}</em>` : ''}</div>`).join('');
 }
-tile('dur', 'Duration', fmtT(DURATION), `${EVENTS.filter(e => e.kind === 'bp').length} cuff readings · ${EVENTS.filter(e => e.kind === 'marker').length} markers`, 0);
+tile('dur', 'Duration', fmtT(DURATION), '', 0);
 function toc() {
   $('toc').innerHTML = [...document.querySelectorAll('main h2[id], details.sec[id]')].filter(h => !h.closest('[hidden]'))
     .map(h => `<a href="#${h.id}">${esc((h.tagName === 'H2' ? h.childNodes[0].textContent : h.querySelector('summary').textContent).trim())}</a>`).join('');
@@ -600,7 +597,7 @@ async function drawHR() {
     const [ex, ey] = gapped(it.epoch_t, it.epoch_hr, 45);
     traces.push({x: ex, y: ey, type: 'scatter', mode: 'lines', connectgaps: false, name: `${it.role} · 30-s average`, line: {width: 2.2, color: c}, hovertemplate: '%{y:.1f} bpm<extra>30-s average</extra>'});
     all.push(...it.epoch_hr.filter(v => v != null));
-    if (it.epoch_hr.length) { const v = it.epoch_hr.filter(x => x != null).sort((a, b) => a - b); if (v.length) tile('hr-' + it.role, `Heart rate · ${esc(it.role)}`, `${Math.round(v[v.length >> 1])}<small>bpm</small>`, `${Math.round(v[0])}–${Math.round(v[v.length - 1])} over the recording`, 2); }
+    if (it.epoch_hr.length) { const v = it.epoch_hr.filter(x => x != null).sort((a, b) => a - b); if (v.length) tile('hr-' + it.role, `Heart rate · ${esc(it.role)}`, `${Math.round(v[0])}–${Math.round(v[v.length - 1])}<small>bpm</small>`, '', 2); }
   }
   const ref = EVENTS.filter(e => e.hr_bpm != null);
   if (ref.length) traces.push({x: ref.map(e => e.t_s), y: ref.map(e => e.hr_bpm), type: 'scatter', mode: 'markers', name: 'reference device',
@@ -690,7 +687,7 @@ async function loadEye() {
     k('Average gaze-shift speed', u(s.gaze_speed, 'px/s')) + k('Eyes closed', u(s.perclos_pct, '%'), 'share of tracked time (PERCLOS)') +
     k('Eye tracked', u(s.tracked_frac == null ? null : Math.round(100 * s.tracked_frac), '%'), `of ${fmtT(s.duration_s || 0)} · ${d.n_frames} frames · ${d.fps ?? '?'} fps`);
   $('eye-note').textContent = '';
-  tile('eye', 'Blinks', s.blink_rate_min == null ? '–' : `${s.blink_rate_min}<small>/min</small>`, s.blink_dur_ms == null ? '' : `average ${s.blink_dur_ms} ms long`, 4);
+  tile('eye', 'Blinks', s.blink_rate_min == null ? '–' : `${s.blink_rate_min}<small>/min</small>`, '', 4);
   if (d.t_last > FULL[1] + 1) FULL[1] = d.t_last;
   drawEyeMinutes(); drawEyeTrace(); initViewer(stream, d.n_frames);
 }
@@ -851,8 +848,7 @@ async function loadOverview() {
   const r = await api('overview'); if (!r.ok) return;
   const o = await r.json();
   const names = {ppg: 'pulse', eye_camera: 'eye camera'};
-  tile('sensors', 'Recorded', `${o.streams.length + o.videos.length + o.aux.length}<small>streams</small>`,
-       [...o.streams.map(s => esc(s.role) + ' pulse'), ...o.videos.map(() => 'eye camera'), ...o.aux.map(a => esc(a.name))].join(' · '), 1);
+  tile('sensors', 'Recorded', `<span class="list">${[...o.streams.map(s => esc(s.role) + ' pulse'), ...o.videos.map(() => 'eye camera'), ...o.aux.map(a => esc(a.name))].join(' · ')}</span>`, '', 1);
   if (!o.aux.length) return;
   $('aux-section').hidden = false; toc();
   for (const a of o.aux) {
@@ -888,7 +884,7 @@ async function loadQuality() {
   const d = QUAL = await r.json(), W = d.windows, B = d.beats, role = streamRole(stream);
   const pct = v => v == null ? '–' : Math.round(100 * v) + ' %';
   let cls = 'ok', txt = '';
-  if (B) { cls = B.good_frac >= 0.6 ? 'ok' : B.good_frac >= 0.3 ? 'mid' : 'bad'; txt += `<b>${pct(B.good_frac)}</b> of the ${B.n} detected beats passed the beat checks — these are what heart rate, features and the blood-pressure model use. `; tile('q-' + role, `Good beats · ${esc(role)}`, `${Math.round(100 * B.good_frac)}<small>%</small>`, `${B.n} beats found`, 3); }
+  if (B) { cls = B.good_frac >= 0.6 ? 'ok' : B.good_frac >= 0.3 ? 'mid' : 'bad'; txt += `<b>${pct(B.good_frac)}</b> of the ${B.n} detected beats passed the beat checks — these are what heart rate, features and the blood-pressure model use. `; tile('q-' + role, `Good beats · ${esc(role)}`, `${Math.round(100 * B.good_frac)}<small>%</small>`, '', 3); }
   if (W) {
     txt += `<b>${pct(W.good_frac)}</b> of the ${W.n} analysis windows passed the stricter window check. `;
     const top = Object.entries(W.reasons)[0];

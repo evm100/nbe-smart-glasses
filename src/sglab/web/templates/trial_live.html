@@ -50,13 +50,14 @@ details.mini select { width: 100%; margin-top: 6px; font-size: 12px; }
 .cam-view.flash { box-shadow: 0 0 0 3px #22d3ee; border-radius: 6px; }
 .cam-side { display: grid; gap: 10px; min-width: 0; }
 .cam-ctl { margin-top: 10px; width: var(--disp, 320px); max-width: 100%; min-width: 260px; border: 1px solid var(--border); border-radius: 8px;
-  padding: 8px 10px; display: grid; gap: 6px; font-size: 13px; }
+  padding: 8px 10px; font-size: 13px; }
+.cam-ctl .ctl-body { display: grid; gap: 6px; margin-top: 6px; }
 .cam-ctl .row { display: grid; grid-template-columns: 92px minmax(0, 1fr) 62px; gap: 8px; align-items: center; }
 .cam-ctl .row.off { opacity: .45; }
 .cam-ctl input[type=range] { width: 100%; }
 .cam-ctl input[type=number] { width: 100%; font-variant-numeric: tabular-nums; }
 .cam-ctl label.chk { display: inline-flex; gap: 5px; align-items: center; }
-.cam-ctl .ctl-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
+.cam-ctl .ctl-head { cursor: pointer; font-weight: 600; }
 .cam-ctl .ctl-foot { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .cam-ctl .ctl-state { font-size: 12px; color: var(--text-2); }
 .cam-ctl .ctl-state.dirty { color: var(--warn); }
@@ -168,7 +169,6 @@ details.health > summary { cursor: pointer; font-weight: 600; margin: 28px 0 10p
     <div class="lbl">Signal quality</div>
     <div class="val dim" id="v-sqi">--</div>
     <div id="q-rows"></div>
-    <div class="sub" id="s-sqi">share of beats that pass the beat checks</div>
   </div>
   <div class="tile wide" id="bp-tile">
     <div class="lbl">Blood pressure <span class="tag">model estimate</span> <span class="tag" id="bp-site"></span></div>
@@ -191,48 +191,43 @@ details.health > summary { cursor: pointer; font-weight: 600; margin: 28px 0 10p
     <div class="lbl">Eyes closed <span class="tag">PERCLOS</span></div>
     <div class="val dim" id="v-perclos">--<small>%</small></div>
     <canvas class="spark" id="sp-perclos"></canvas>
-    <div class="sub" id="s-perclos">share of time closed, last 60 s</div>
+    <div class="sub" id="s-perclos">last 60 s</div>
   </div>
 </div>
 
-<!-- ===== cued session (sglab.cues) ===== -->
-<h2 id="cue-h">Cued session <span class="note">step-by-step instructions and beeps for the wearer; the time of every beep is saved with the recording</span></h2>
-<div class="card" id="cue-card">
-  <div class="cue-setup" id="cue-setup">
-    <label>Protocol <select id="cue-proto"><option>loading…</option></select></label>
-    <button class="primary big" id="cue-start" disabled>▶ Start cued session</button>
-    <button type="button" id="cue-test" title="Play the beep once, to set the volume">♪ Test sound</button>
-    <span class="note" id="cue-info"></span>
+<!-- ===== readings & markers ===== -->
+<h2>Log readings &amp; markers</h2>
+<div class="card stack" style="display:grid; gap:14px">
+  <div class="row-inline">
+    <button id="cuff">Cuff inflation started</button>
+    <span class="note">press when the cuff starts; enter the result below when it finishes. The first reading also calibrates the live BP estimate.</span>
   </div>
-  <details id="cue-what" style="margin-top:8px"><summary class="note" style="cursor:pointer">What happens, step by step</summary><ol class="cue-steps" id="cue-steps"></ol></details>
-  <div class="note" id="cue-hint" style="margin-top:6px">Use the computer's own speakers or wired headphones (Bluetooth delays the beeps). Keep this page in front while it runs.</div>
-  <div class="note" id="cue-done" style="margin-top:6px"></div>
-  <div class="cue-stage" id="cue-stage" hidden>
-    <div class="cue-head"><span id="cue-stepno"></span><span class="cue-count" id="cue-left"></span></div>
-    <div class="cue-mid">
-      <div class="cue-title" id="cue-title"></div>
-      <div class="cue-detail" id="cue-detail"></div>
-      <div class="cue-arrow" id="cue-arrow" hidden></div>
-      <div class="cue-now" id="cue-now"></div>
-      <div class="cue-dot" id="cue-dot" hidden></div>
-    </div>
-    <div class="cue-foot">
-      <div class="cue-bar" title="this step"><i id="cue-bar"></i></div>
-      <div class="cue-segs" id="cue-segs" title="the whole session"></div>
-      <div class="btnrow">
-        <button class="big" id="cue-pause">❚❚ Pause</button>
-        <button class="big" id="cue-skip">Skip step ▶▶</button>
-        <button class="big" id="cue-full">⛶ Full screen</button>
-        <button class="danger big" id="cue-abort">Stop session</button>
-      </div>
-      <div class="note" id="cue-status"></div>
-    </div>
-  </div>
+  <form class="row-inline" id="bp-form">
+    <b style="width:90px">Cuff BP</b>
+    <input type="number" name="sys_mmhg" placeholder="SYS" required> /
+    <input type="number" name="dia_mmhg" placeholder="DIA" required>
+    <input type="number" name="hr_bpm" placeholder="pulse">
+    <button class="primary" type="submit">Log BP</button>
+  </form>
+  <form class="row-inline" id="ox-form">
+    <b style="width:90px">Pulse-ox</b>
+    <input type="number" name="spo2_pct" placeholder="SpO2 %" required>
+    <input type="number" name="hr_bpm" placeholder="HR">
+    <button class="primary" type="submit">Log SpO2</button>
+  </form>
+  <form class="row-inline" id="mk-form">
+    <b style="width:90px">Marker</b>
+    <input type="text" name="label" placeholder="e.g. subject moved, or ice stressor" required maxlength="120" style="min-width:240px">
+    <button class="primary" type="submit" value="single" title="Log a one-time event at this moment (Enter does this too)">Single marker</button>
+    <button class="primary" type="submit" value="start" title="Begin an activity: it is logged as started and listed below with a running timer until you press Stop">▶ Start</button>
+  </form>
+  <div class="acts" id="acts" aria-live="polite"></div>
+  <div class="flash" id="flash"></div>
 </div>
 
 <!-- ===== camera + eye ===== -->
 <div id="cam-section" hidden>
-  <h2>Eye camera <span class="note">tracker from the lab's MATLAB V7 code, running on every frame</span></h2>
+  <h2>Eye camera</h2>
   <div id="cams" style="display:grid; gap:16px"></div>
 </div>
 
@@ -287,36 +282,42 @@ details.health > summary { cursor: pointer; font-weight: 600; margin: 28px 0 10p
   <div id="ac-status" class="note"></div>
 </div>
 </div>
-<div id="ac-none" class="note" hidden style="margin-top:10px">No automatic cuff is registered. To add one, an admin registers a node with site <code>cuff</code> (Admin → Nodes).</div>
 
-<h2>Log readings &amp; markers</h2>
-<div class="card stack" style="display:grid; gap:14px">
-  <div class="row-inline">
-    <button id="cuff">Cuff inflation started</button>
-    <span class="note">press when the cuff starts; enter the result below when it finishes. The first reading also calibrates the live BP estimate.</span>
+<!-- ===== cued session (sglab.cues) ===== -->
+<details class="health" id="cue-sec"><summary>Cued session</summary>
+<div class="card" id="cue-card">
+  <div class="cue-setup" id="cue-setup">
+    <label>Protocol <select id="cue-proto"><option>loading…</option></select></label>
+    <button class="primary big" id="cue-start" disabled>▶ Start cued session</button>
+    <button type="button" id="cue-test" title="Play the beep once, to set the volume">♪ Test sound</button>
+    <span class="note" id="cue-info"></span>
   </div>
-  <form class="row-inline" id="bp-form">
-    <b style="width:90px">Cuff BP</b>
-    <input type="number" name="sys_mmhg" placeholder="SYS" required> /
-    <input type="number" name="dia_mmhg" placeholder="DIA" required>
-    <input type="number" name="hr_bpm" placeholder="pulse">
-    <button class="primary" type="submit">Log BP</button>
-  </form>
-  <form class="row-inline" id="ox-form">
-    <b style="width:90px">Pulse-ox</b>
-    <input type="number" name="spo2_pct" placeholder="SpO2 %" required>
-    <input type="number" name="hr_bpm" placeholder="HR">
-    <button class="primary" type="submit">Log SpO2</button>
-  </form>
-  <form class="row-inline" id="mk-form">
-    <b style="width:90px">Marker</b>
-    <input type="text" name="label" placeholder="e.g. subject moved, or ice stressor" required maxlength="120" style="min-width:240px">
-    <button class="primary" type="submit" value="single" title="Log a one-time event at this moment (Enter does this too)">Single marker</button>
-    <button class="primary" type="submit" value="start" title="Begin an activity: it is logged as started and listed below with a running timer until you press Stop">▶ Start</button>
-  </form>
-  <div class="acts" id="acts" aria-live="polite"></div>
-  <div class="flash" id="flash"></div>
+  <details id="cue-what" style="margin-top:8px"><summary class="note" style="cursor:pointer">What happens, step by step</summary><ol class="cue-steps" id="cue-steps"></ol></details>
+  <div class="note" id="cue-hint" style="margin-top:6px">Use the computer's own speakers or wired headphones (Bluetooth delays the beeps). Keep this page in front while it runs.</div>
+  <div class="note" id="cue-done" style="margin-top:6px"></div>
+  <div class="cue-stage" id="cue-stage" hidden>
+    <div class="cue-head"><span id="cue-stepno"></span><span class="cue-count" id="cue-left"></span></div>
+    <div class="cue-mid">
+      <div class="cue-title" id="cue-title"></div>
+      <div class="cue-detail" id="cue-detail"></div>
+      <div class="cue-arrow" id="cue-arrow" hidden></div>
+      <div class="cue-now" id="cue-now"></div>
+      <div class="cue-dot" id="cue-dot" hidden></div>
+    </div>
+    <div class="cue-foot">
+      <div class="cue-bar" title="this step"><i id="cue-bar"></i></div>
+      <div class="cue-segs" id="cue-segs" title="the whole session"></div>
+      <div class="btnrow">
+        <button class="big" id="cue-pause">❚❚ Pause</button>
+        <button class="big" id="cue-skip">Skip step ▶▶</button>
+        <button class="big" id="cue-full">⛶ Full screen</button>
+        <button class="danger big" id="cue-abort">Stop session</button>
+      </div>
+      <div class="note" id="cue-status"></div>
+    </div>
+  </div>
 </div>
+</details>
 
 <h2>Event log</h2>
 <div class="card scroll">
@@ -486,7 +487,7 @@ const fmtDur = s => s >= 60 ? `${Math.floor(s / 60)} min ${String(Math.round(s %
 function renderCuff(d) {
   acState = d;
   const any = d.cuffs.length > 0;
-  $('ac-section').hidden = !any; $('ac-none').hidden = any;
+  $('ac-section').hidden = !any;
   if (!any) return;
   const b = d.binding, sel = $('ac-node');
   const opts = (b ? '' : '<option value="">– choose –</option>') + d.cuffs.map(c => {
@@ -602,15 +603,14 @@ function renderInsights() {
   // heart rate
   if (P && P.hr_bpm != null) {
     $('v-hr').innerHTML = `${Math.round(P.hr_bpm)}<small>bpm</small>`; $('v-hr').classList.remove('dim');
-    $('s-hr').textContent = insight.ppg.filter(p => p.hr_bpm != null).map(p => `${p.role} ${Math.round(p.hr_bpm)}`).join(' · ');
+    $('s-hr').textContent = '';
   } else if (P) { $('s-hr').textContent = P.state === 'warming up' ? `warming up ${Math.round(100 * (P.progress || 0))}%` : (P.state || ''); }
   if (P && P.trend) spark($('sp-hr'), [{x: P.trend.map(a => a[0]), y: P.trend.map(a => a[1]), color: colors.bad}], {minSpan: 3});
-  // HRV + perfusion
+  // HRV (spark: perfusion trend)
   if (P && P.rmssd_ms != null) {
     $('v-hrv').innerHTML = `${Math.round(P.rmssd_ms)}<small>ms</small>`; $('v-hrv').classList.remove('dim');
+    $('s-hrv').textContent = '';
   }
-  if (P) $('s-hrv').textContent = (P.sdnn_ms != null ? `SDNN ${Math.round(P.sdnn_ms)} ms · ` : '') +
-    (P.pi_pct != null ? `perfusion ${P.pi_pct.toFixed(P.pi_pct < 1 ? 2 : 1)} %` : '');
   if (P && P.trend) spark($('sp-pi'), [{x: P.trend.map(a => a[0]), y: P.trend.map(a => a[2]), color: colors.s5}], {minSpan: 0.001});
   // quality, per stream
   const ok = insight.ppg.filter(p => p.sqi != null);
@@ -748,9 +748,7 @@ function showCameras(list) {
         <div class="cam-wrap">
           <div><div class="cam-view"><img alt="waiting for the first frame"><canvas class="ov"></canvas></div>
             <div class="note stats" style="margin-top:6px"></div>
-            <div class="cam-ctl">
-              <div class="ctl-head"><span>Camera settings</span>
-                <label class="chk" title="Let the sensor choose exposure and gain. Brightness then hunts, which the eye tracker reads as blinks — keep it off for recordings."><input type="checkbox" class="k-aec"> auto exposure</label></div>
+            <details class="cam-ctl"><summary class="ctl-head">Camera settings</summary><div class="ctl-body">
               <div class="row k-exp-row"><span>Exposure</span><input type="range" class="k-exp-r" min="0" max="${CAM_EXP_MAX}" step="5"><input type="number" class="k-exp" min="0" max="${CAM_EXP_MAX}" step="5"></div>
               <div class="row k-gain-row"><span>Gain</span><input type="range" class="k-gain-r" min="0" max="${CAM_GAIN_MAX}" step="1"><input type="number" class="k-gain" min="0" max="${CAM_GAIN_MAX}" step="1"></div>
               <div class="row k-win-row" title="Sensor window: a smaller square shows less of the scene, bigger (zoomed in). The frame size stays the same."><span>Field of view</span><input type="range" class="k-win-r" step="4"><input type="number" class="k-win" step="4"></div>
@@ -761,7 +759,7 @@ function showCameras(list) {
               <div class="note k-ir-none" hidden>No IR LED in this board's firmware (CONFIG_PPG_CAM_IR_GPIO).</div>
               <div class="ctl-foot"><span class="ctl-state">matches the board</span>
                 <span class="btnrow"><button type="button" class="k-revert" disabled>Revert</button><button type="button" class="primary k-apply" disabled>Apply</button></span></div>
-            </div></div>
+            </div></details></div>
           <div class="cam-side">
             <div class="eye-stats">
               <div><span>Blinks</span><b class="e-blinks">–</b></div>
@@ -770,17 +768,16 @@ function showCameras(list) {
               <div><span>Gaze shifts / min</span><b class="e-gaze">–</b></div>
               <div><span>Gaze-shift speed</span><b class="e-speed">–</b></div>
             </div>
-            <div><div class="note">Minute by minute (one bar per minute of the recording; the last bar is the minute still running)</div>
-              <div class="permin">
+            <div><div class="permin">
                 <div class="pm"><span>Blinks / min</span><b class="m-blinks">–</b><canvas class="mc-blinks"></canvas></div>
                 <div class="pm"><span>Avg blink duration</span><b class="m-dur">–</b><canvas class="mc-dur"></canvas></div>
                 <div class="pm"><span>Gaze shifts / min</span><b class="m-shifts">–</b><canvas class="mc-shifts"></canvas></div>
                 <div class="pm"><span>Avg gaze-shift speed</span><b class="m-speed">–</b><canvas class="mc-speed"></canvas></div>
               </div></div>
-            <div><div class="note">Eye closure — how much the pupil/iris has faded vs. the open eye (last 20 s)</div>
+            <div><div class="note">Eye closure</div>
               <canvas class="chart e-closure" style="height:120px"></canvas></div>
             <div style="display:grid; grid-template-columns: minmax(0,1fr) 130px; gap:12px; align-items:end">
-              <div><div class="note">Motion (frame difference) — the MATLAB blink counter's signal</div>
+              <div><div class="note">Motion</div>
                 <canvas class="chart e-motion" style="height:70px"></canvas></div>
               <div><div class="note">Gaze, last 10 s</div><canvas class="chart e-gazemap" style="height:130px"></canvas></div>
             </div>
@@ -823,7 +820,7 @@ function initCamCtl(name, c, s0) {
   const box = c.card.querySelector('.cam-ctl'), q = k => box.querySelector(k);
   const st = q('.ctl-state'), apply = q('.k-apply'), revert = q('.k-revert');
   const pairs = {exp: [q('.k-exp-r'), q('.k-exp')], gain: [q('.k-gain-r'), q('.k-gain')], win: [q('.k-win-r'), q('.k-win')]};
-  const aec = q('.k-aec'), stock = q('.k-stock');
+  const stock = q('.k-stock');
   let board = s0, dirty = false, pending = null;  // pending: the values we asked for, until the board reports them
   box.style.setProperty('--disp', c.view.style.getPropertyValue('--disp'));  // as wide as the image
   if (!s0.win_ok) { q('.k-win-row').hidden = true; q('.k-win-extra').hidden = true; }
@@ -831,16 +828,14 @@ function initCamCtl(name, c, s0) {
   // lab cap (CAM_EXP_MAX: longer exposures blur eye motion); also never more than one frame (exp_max
   // lines), which the sensor clamps to anyway
   if (s0.exp_max) for (const el of pairs.exp) el.max = Math.min(s0.exp_max, CAM_EXP_MAX);
-  const want = () => ({aec: aec.checked, exposure: +pairs.exp[1].value, gain: +pairs.gain[1].value,
+  // auto exposure is never used (brightness hunting reads as blinks): Apply always turns it off
+  const want = () => ({aec: false, exposure: +pairs.exp[1].value, gain: +pairs.gain[1].value,
                        win: stock.checked ? 0 : +pairs.win[1].value});
   const shade = () => {
-    q('.k-exp-row').classList.toggle('off', aec.checked); q('.k-gain-row').classList.toggle('off', aec.checked);
     q('.k-win-row').classList.toggle('off', stock.checked);
-    for (const k of ['exp', 'gain']) pairs[k].forEach(e => e.disabled = aec.checked);
     pairs.win.forEach(e => e.disabled = stock.checked);
   };
   const fill = s => {
-    aec.checked = !!s.aec;
     for (const e of pairs.exp) e.value = s.exposure ?? 100;
     for (const e of pairs.gain) e.value = s.gain ?? 4;
     stock.checked = !s.win;
@@ -853,7 +848,6 @@ function initCamCtl(name, c, s0) {
     r.oninput = () => { n.value = r.value; touched(); };
     n.oninput = () => { r.value = n.value; touched(); };
   }
-  aec.onchange = () => { shade(); touched(); };
   stock.onchange = () => { shade(); touched(); };
   revert.onclick = () => { dirty = false; fill(board); apply.disabled = revert.disabled = true; show('matches the board'); };
   apply.onclick = async () => {
@@ -886,7 +880,7 @@ function initCamCtl(name, c, s0) {
       else if (Date.now() - pending.t > 5000) { pending = null; show('the board did not confirm — older firmware or link down?', 'dirty'); }
       else return;
     }
-    if (!dirty) fill(s);
+    if (!dirty) { fill(s); if (s.aec) { apply.disabled = false; show('auto exposure is on: Apply turns it off', 'dirty'); } }
   }};
   fill(s0);
   initIr(name, box, s0);
@@ -1083,7 +1077,6 @@ function renderEyeStats(c) {
   renderMinutes(c);
   if (s.blink_rate_min != null) { $('v-blink').innerHTML = `${s.blink_rate_min}<small>/min</small>`; $('v-blink').classList.remove('dim'); }
   if (s.perclos_pct != null) { $('v-perclos').innerHTML = `${s.perclos_pct}<small>%</small>`; $('v-perclos').classList.remove('dim'); }
-  $('s-blink').textContent = `last 60 s · ${s.blinks_total ?? 0} blinks so far`;
   const tnow = c.pts.length ? c.pts[c.pts.length - 1].t : 0;
   if (!eyeHist.last || tnow - eyeHist.last > 2) {
     eyeHist.last = tnow;
