@@ -51,6 +51,7 @@ details.mini select { width: 100%; margin-top: 6px; font-size: 12px; }
 .cam-side { display: grid; gap: 10px; min-width: 0; }
 .cam-ctl { margin-top: 10px; width: var(--disp, 320px); max-width: 100%; min-width: 260px; border: 1px solid var(--border); border-radius: 8px;
   padding: 8px 10px; font-size: 13px; }
+button.purple { background: #6b4fcf; color: #fff; border-color: #6b4fcf; cursor: pointer; }
 .cam-ctl .ctl-body { display: grid; gap: 6px; margin-top: 6px; }
 .cam-ctl .row { display: grid; grid-template-columns: 92px minmax(0, 1fr) 62px; gap: 8px; align-items: center; }
 .cam-ctl .row.off { opacity: .45; }
@@ -196,10 +197,10 @@ details.health > summary { cursor: pointer; font-weight: 600; margin: 28px 0 10p
 </div>
 
 <!-- ===== readings & markers ===== -->
-<h2>Log readings &amp; markers</h2>
+<h2>Log</h2>
 <div class="card stack" style="display:grid; gap:14px">
   <div class="row-inline">
-    <button id="cuff">Cuff inflation started</button>
+    <button id="cuff" class="purple">Cuff inflation started</button>
     <span class="note">press when the cuff starts; enter the result below when it finishes. The first reading also calibrates the live BP estimate.</span>
   </div>
   <form class="row-inline" id="bp-form">
@@ -208,12 +209,6 @@ details.health > summary { cursor: pointer; font-weight: 600; margin: 28px 0 10p
     <input type="number" name="dia_mmhg" placeholder="DIA" required>
     <input type="number" name="hr_bpm" placeholder="pulse">
     <button class="primary" type="submit">Log BP</button>
-  </form>
-  <form class="row-inline" id="ox-form">
-    <b style="width:90px">Pulse-ox</b>
-    <input type="number" name="spo2_pct" placeholder="SpO2 %" required>
-    <input type="number" name="hr_bpm" placeholder="HR">
-    <button class="primary" type="submit">Log SpO2</button>
   </form>
   <form class="row-inline" id="mk-form">
     <b style="width:90px">Marker</b>
@@ -356,7 +351,7 @@ async function send(kind, values) {
   poll(); return true;
 }
 function formValues(f) { return Object.fromEntries(new FormData(f).entries()); }
-for (const [id, kind] of [['bp-form', 'bp'], ['ox-form', 'spo2']]) {
+for (const [id, kind] of [['bp-form', 'bp']]) {
   const f = $(id);
   f.addEventListener('submit', async e => { e.preventDefault(); if (await send(kind, formValues(f))) f.reset(); });
 }
@@ -742,13 +737,13 @@ function showCameras(list) {
     let c = cams[v.stream];
     if (!c) {
       const card = document.createElement('div'); card.className = 'card cam';
-      card.innerHTML = `<h3><span>${esc(v.role)} · ${esc(v.dev)} · ${esc(v.stream)}</span>
+      card.innerHTML = `<h3><span></span>
           <span class="btnrow"><span class="seg ovl"><button class="on" data-o="1">overlay</button><button data-o="0">raw</button></span>
           <button class="recal" title="Re-learn where the eye is (~2 s). Use after the glasses moved.">Re-find eye</button></span></h3>
         <div class="cam-wrap">
           <div><div class="cam-view"><img alt="waiting for the first frame"><canvas class="ov"></canvas></div>
-            <div class="note stats" style="margin-top:6px"></div>
             <details class="cam-ctl"><summary class="ctl-head">Camera settings</summary><div class="ctl-body">
+              <div class="note stats"></div>
               <div class="row k-exp-row"><span>Exposure</span><input type="range" class="k-exp-r" min="0" max="${CAM_EXP_MAX}" step="5"><input type="number" class="k-exp" min="0" max="${CAM_EXP_MAX}" step="5"></div>
               <div class="row k-gain-row"><span>Gain</span><input type="range" class="k-gain-r" min="0" max="${CAM_GAIN_MAX}" step="1"><input type="number" class="k-gain" min="0" max="${CAM_GAIN_MAX}" step="1"></div>
               <div class="row k-win-row" title="Sensor window: a smaller square shows less of the scene, bigger (zoomed in). The frame size stays the same."><span>Field of view</span><input type="range" class="k-win-r" step="4"><input type="number" class="k-win" step="4"></div>
