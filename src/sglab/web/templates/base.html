@@ -11,7 +11,7 @@
   --text: #0b0b0b; --text-2: #52514e; --muted: #8a8984;
   --accent: #2a78d6;
   --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #4a3aa7;
-  --good: #1f7a3f; --warn: #a06200; --bad: #c0362c; --bad-bg: rgba(192,54,44,0.10);
+  --good: #1f7a3f; --warn: #a06200; --bad: #c0362c; --bad-bg: rgba(192,54,44,0.10); --good-bg: rgba(31,122,63,0.10);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -20,7 +20,7 @@
     --text: #ffffff; --text-2: #c3c2b7; --muted: #8f8e86;
     --accent: #3987e5;
     --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #9085e9;
-    --good: #4cc27a; --warn: #e0a33a; --bad: #e66767; --bad-bg: rgba(230,103,103,0.14);
+    --good: #4cc27a; --warn: #e0a33a; --bad: #e66767; --bad-bg: rgba(230,103,103,0.14); --good-bg: rgba(76,194,122,0.14);
   }
 }
 :root[data-theme="dark"] {
@@ -29,7 +29,7 @@
   --text: #ffffff; --text-2: #c3c2b7; --muted: #8f8e86;
   --accent: #3987e5;
   --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #9085e9;
-  --good: #4cc27a; --warn: #e0a33a; --bad: #e66767; --bad-bg: rgba(230,103,103,0.14);
+  --good: #4cc27a; --warn: #e0a33a; --bad: #e66767; --bad-bg: rgba(230,103,103,0.14); --good-bg: rgba(76,194,122,0.14);
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text);
@@ -83,6 +83,7 @@ dl.kv dt { color: var(--text-2); } dl.kv dd { margin: 0; }
 .banner { display: flex; gap: 12px; align-items: center; justify-content: space-between;
   padding: 8px 24px; background: var(--bad-bg); color: var(--text); border-bottom: 1px solid var(--border); }
 .banner .dot { color: var(--bad); animation: blink 1.2s infinite; }
+.banner.rec { background: var(--good-bg); } .banner.rec .dot { color: var(--good); }
 @keyframes blink { 50% { opacity: .25; } }
 .error { background: var(--bad-bg); border: 1px solid var(--bad); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; }
 .warn { border-left: 3px solid var(--warn); padding: 6px 10px; margin: 6px 0; background: var(--grid); }
@@ -156,7 +157,7 @@ body.fb-pointing, body.fb-pointing * { cursor: crosshair !important; }
 </header>
 
 {% for t in active_trials %}
-<div class="banner"><span>{% if t.state == 'recording' %}<span class="dot">●</span> Recording{% else %}■ Stopped – not saved yet{% endif %}
+<div class="banner{% if t.state == 'recording' %} rec{% endif %}"><span>{% if t.state == 'recording' %}<span class="dot">●</span> Recording{% else %}■ Stopped – not saved yet{% endif %}
   · {{ t.subject_id }} · {{ t.protocol }} · {{ t.devices | join(', ') }} · by {{ t.owner }}</span>
   <a href="/trials/{{ t.id }}">{% if t.state == 'recording' %}open live view{% else %}finish &amp; save{% endif %} →</a></div>
 {% endfor %}
